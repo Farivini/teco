@@ -33,9 +33,9 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 | V0 — bootstrap das dependências, auditoria, tela diagnóstica e testes | Implementado localmente e validado |
 | V1 histórica — fonte autoral do protótipo | Preservada em reference/v1/ |
 | Mão 3D — protótipo isolado (`/hand.html`) | V0.2 preservada como baseline |
-| Cena completa e rodada (`/rua.html`) — mão nova, chão, luz, vidro, cenário, HUD | V0.3 implementada e testada na branch de Claude; aguarda avaliação visual de Vinicius |
+| Cena completa e rodada (`/rua.html`) — mão nova, chão, luz, vidro, cenário, HUD | V0.3 na `main`; mão aprovada por Vinicius em 23/12/2026 |
 | Mecânicas da V1 | Clássico, mira, carga, colisão, pontos, combo e cinco tecos portados. Pendentes: Cozinho de Galinha, Punho Firme, Rosca, relevo e seeds |
-| Desempenho em dispositivo físico | Pendente |
+| Desempenho em dispositivo físico | Vinicius relatou que a V0.3 roda liso no celular dele; modelo, FPS e tempo de carregamento não medidos |
 | Deploy Vercel | Projeto Teco criado, estudo da mão publicado para avaliação |
 
 ## Passagem de trabalho
@@ -80,3 +80,11 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 - Corrigido: 404 de favicon que fazia `tests/hand.spec.ts` falhar no Chromium completo.
 - **Limitações:** chão plano na física (o relevo é só visual); pedras, folhas e muros não colidem; mão sem colisores, com disparo por impulso sincronizado à animação; folhagem parada. Sem dependências novas nem assets externos.
 - **Próximo passo sugerido:** Vinicius testa no celular e avalia mão e fluidez; depois, relevo com a mesma matriz para malha e colisor, e os outros três estilos.
+
+### 2026-12-23 — Vinicius avaliou a V0.3; integração na `main`
+- Vinicius testou no próprio celular: roda liso e a mão convence. Autorizou levar a V0.3 para a `main`. O relato é dele; não há medição de FPS, tempo de carregamento nem modelo do aparelho.
+- **Próxima etapa, escolhida por Vinicius (ainda não iniciada):**
+  1. Relevo do chão na física: hoje o colisor é plano e o relevo é só visual. Usar a mesma matriz de alturas para malha e colisor.
+  2. Pedras e muros devem rebater a bolinha: hoje não têm colisor.
+  3. Tamanhos das bolinhas: hoje os alvos têm raio de 2,65 cm e a atiradora 0,92 cm (`TARGET_RADIUS` em `src/street/main.ts`, `shooterRadius` em `src/street/hand.ts`). Falta confirmar com Vinicius a proporção desejada; mudar o tamanho afeta massas, pegada, sombras e a semelhança com a imagem.
+- Cozinho de Galinha, Punho Firme, Rosca e seeds continuam pendentes, depois dessa etapa.
