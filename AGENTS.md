@@ -34,7 +34,7 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 | V1 histórica — fonte autoral do protótipo | Preservada em reference/v1/ |
 | Mão 3D — protótipo isolado (`/hand.html`) | V0.2 preservada como baseline |
 | Cena completa e rodada (`/rua.html`) — mão nova, chão, luz, vidro, cenário, HUD | V0.3 na `main`; mão aprovada por Vinicius em 23/12/2026 |
-| Mecânicas da V1 | Clássico, mira, carga, colisão, pontos, combo e cinco tecos portados. Substituídas pela partida em turnos de Vinicius, com relevo, pedras e meio-fio (branch de Claude). Tremor e Mão Firme prontos. Pendentes: novo controle de mira e força, Cozinho de Galinha, Punho Firme, Rosca, convite por link |
+| Mecânicas da V1 | Clássico, mira, carga, colisão, pontos, combo e cinco tecos portados. Substituídas pela partida em turnos de Vinicius, com relevo, pedras e meio-fio (branch de Claude). Tremor, Mão Firme, controle de puxar e jogar de pé ou agachado prontos. Pendentes: Cozinho de Galinha, Punho Firme, Rosca, convite por link |
 | Desempenho em dispositivo físico | Vinicius relatou que a V0.3 roda liso no celular dele; modelo, FPS e tempo de carregamento não medidos |
 | Deploy Vercel | Projeto Teco criado, estudo da mão publicado para avaliação |
 
@@ -178,8 +178,27 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 
 **Interpretações de Claude, a confirmar:** os valores e as regras da barra acima, em especial zerar a do rival.
 
-**Proposta de controle, aguardando a escolha de Vinicius (nada implementado):**
-1. *Pega na mão e puxa* (recomendada): arrastar o cenário gira 360° e nunca dispara; puxar a mão para trás dá força pela distância; voltar diminui; voltar até a origem desiste. Seta na borda aponta a jogadeira rival, e um botão gira até perto dela.
-2. *Régua lateral*, como na sinuca: mais clara, com menos sensação de polegar.
-3. *Botão com força que vai e volta*: mais simples, mas vira teste de reflexo.
-Valores iniciais: zona morta de 8 px; desistir a menos de 24 px da origem; 100% em cerca de 18% da altura em pé e 28% deitado; giro de 0,2°/px, ou 0,05°/px com força armada; ao soltar, usar a leitura de cerca de 70 ms antes, porque o dedo se mexe ao sair (Vogel e Baudisch, CHI 2007). Os números são ponto de partida, a ajustar no aparelho. Deitado, a mão fica longe dos polegares e precisa de uma pega extra perto da borda.
+**Controle:** três propostas apresentadas; Vinicius escolheu "pega na mão e puxa" (etapa 5).
+
+### 2026-12-23 — Claude — etapa 5 (controle, espaço e postura)
+**Decidido por Vinicius:** controle "pega na mão e puxa"; sem linha de mira, porque na rua ela não existe; girar livremente; mais espaço; terreno mais acidentado; linha bem mais longe do círculo; escolher jogar de pé ou agachado.
+
+**Feito:**
+- **Controle** (`main.ts`): arrastar o cenário gira 360° e olha para cima e para baixo, sem nunca disparar. Pegar na mão e puxar para trás dá força pela distância; voltar diminui; voltar à origem desiste. Vale a leitura de 70 ms antes de soltar. Setas na borda viram para a jogadeira rival e para o círculo. Deitado, há uma pega extra à direita. Teclado: setas, Shift (ajuste fino), espaço, Esc, C (postura), Q (rival/círculo).
+- **Mira:** a linha pontilhada saiu. Volta em "Ajuda de mira", no menu, desligada por padrão (`localStorage` `teco.ajuda`). Olho, burquinha e alvo ficam no mesmo plano vertical, e quem treme é a mão, não a câmera.
+- **Postura:** agachado, olho a 28 cm, burquinha rente ao chão. De pé, olho a 128 cm e mão a 76 cm; a força define onde a burquinha cai (25 a 210 cm) e a mão treme mais que agachado. `Shot.up` entra no `log`.
+- **Espaço** (`field.ts`): área de 3,3 × 3,7 m; da linha à borda do círculo, 98 cm (eram 16). Relevo de até ±2,1 cm. Dentro do círculo não há pedra maior que 0,34 cm. As casas foram afastadas e ampliadas por `TOWN`.
+- **Balanço** (`checks/street-balance.test.ts`, 80 tecos da linha, erro de 1,5°): agachado, 70% de força é o melhor (71% tiram); de pé, 35%, mas a jogadeira fica presa no círculo em 5%, contra 13%. Mão Firme: 75%, e 118 burquinhas contra 95. Ela deixou de sair rasteira, o que piorava o teco nesta distância: agora pesa 3 vezes mais e tem a força máxima contida (`FIRM`). Rebote das pedras de .45 para .3.
+
+**Engasgos** (relatados por Vinicius; investigados por um agente e conferidos):
+- Causa principal: o Rapier compilava no instante do primeiro teco. Um teco de ensaio roda agora durante o carregamento. Pior quadro ao soltar, com CPU 4× mais lenta e desenho anulado, duas rodadas: 574 e 832 ms antes, 55 e 44 ms agora.
+- O mundo da física era refeito a cada teco: agora é copiado (`restoreSnapshot`) com a cena parada (`prepare()`).
+- Materiais compilavam no meio da partida: um quadro com tudo visível roda sob a tela de abertura (`warm()`).
+- A resolução caía no meio do voo e não voltava: agora só muda entre jogadas, nos dois sentidos.
+- A sombra da mão usa uma cópia com menos triângulos; o cascalho não faz sombra.
+
+**Interpretações de Claude, a confirmar com Vinicius:** distância da linha, alturas do olho e da mão e alcance de pé são estimativas a partir de regras de torneio dos EUA e de medidas de crianças. Não encontrei medida oficial brasileira.
+
+**Validação:** 28 testes de física e regras passaram. Navegador: 6 de 9 passaram nesta versão; os outros 3 ainda rodavam no momento do commit. **Não testado em celular físico.**
+
+**Próximo:** ajustar no aparelho com Vinicius; depois, convite por link e outros jeitos de tecar.

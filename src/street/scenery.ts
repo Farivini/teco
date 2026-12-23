@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch, shared } from './light.ts';
 import { EYE, groundAt, PITCH, rayAt, FOCAL } from './view.ts';
 import { blob, bone, polygonize } from './sdf.ts';
-import { ARENA, CURB, curbPath, height, STONES, STONE_SCALE, stoneShape } from './field.ts';
+import { ARENA, CURB, curbPath, height, SOLID_STONE, STONES, TOWN, STONE_SCALE, stoneShape } from './field.ts';
 
 /**
  * Rua brasileira no fim da tarde, montada como diorama a partir da vista de referência.
@@ -33,7 +33,7 @@ function wallMaterial(kind: 'plaster' | 'brick' | 'paint', color = 0xffffff, key
       // escorridos de chuva e umidade no rodapé
       float streak=texture2D(tNoise,vec2(p.x/19.,p.y/260.)).b;plaster*=1.-.30*smoothstep(.52,.75,streak)*smoothstep(0.,45.,p.y);
       vec3 c=mix(plaster,raw,worn);c*=mix(.48,1.,smoothstep(-1.,13.+8.*n,p.y));gH=mix(m*.30+n*.5+.35,b.x*.40+m*.2,worn);diffuseColor.rgb=c;}`,
-    normal: 'normal=bumpBy(normal,-vViewPosition,gH*.55);', output: `outgoingLight+=diffuseColor.rgb*vec3(1.,.80,.60)*${paint ? '.62' : '.20'};`,
+    normal: 'normal=bumpBy(normal,-vViewPosition,gH*1.87);', output: `outgoingLight+=diffuseColor.rgb*vec3(1.,.80,.60)*${paint ? '.62' : '.20'};`,
   });
 }
 const plain = (color: number, key: string, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => patch(new THREE.MeshStandardMaterial({ color, roughness: .8, ...extra }), { key: 'plain-' + key });
@@ -64,13 +64,13 @@ function leafMaterial() {
     fragmentShader: /* glsl */`varying vec3 vN;varying vec3 vP;varying vec3 vC;varying vec3 vR;uniform sampler2D tNoise;uniform vec3 sunDir;
       void main(){vec3 V=normalize(cameraPosition-vP),N=normalize(vN);if(dot(N,V)<0.)N=-N;float l=dot(N,sunDir);
         // vC.r: matiz, vC.g: exposição ao sol, vC.b: oclusão dentro da copa
-        float open=vC.g*smoothstep(.34,.68,texture2D(tNoise,vP.xy*.0085+vP.z*.006).r)*1.25+.08;
+        float open=vC.g*smoothstep(.34,.68,texture2D(tNoise,vP.xy*${(.0085 / TOWN).toFixed(5)}+vP.z*${(.006 / TOWN).toFixed(5)}).r)*1.25+.08;
         vec3 deep=mix(vec3(.026,.066,.012),vec3(.058,.092,.014),vC.r),glow=mix(vec3(.13,.215,.010),vec3(.50,.36,.022),vC.r);
         vec3 c=deep*(vec3(.50,.55,.62)*(.65+.35*N.y)+vec3(.35,.24,.13));
         c+=deep*vec3(3.6,2.7,1.6)*max(0.,l)*open*1.25;c+=glow*vec3(1.5,1.15,.72)*max(0.,-l+.20)*open*1.45;
         vec3 H=normalize(V+sunDir);c+=vec3(1.,.86,.62)*pow(max(0.,dot(N,H)),30.)*.32*open;
         float vein=smoothstep(.09,.0,abs(vR.z));c=mix(c,c*1.55+.01,vein*.5);c*=mix(.16,.92,vC.b*vC.b);
-        float d=length(cameraPosition-vP);c=mix(c,vec3(1.02,.76,.46),1.-exp(-max(0.,d-200.)/3400.));
+        float d=length(cameraPosition-vP);c=mix(c,vec3(1.02,.76,.46),1.-exp(-max(0.,d-${200 * TOWN}.)/${3400 * TOWN}.));
         gl_FragColor=vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -95,7 +95,7 @@ function sky() {
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }` });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(6000, 32, 20), m); mesh.position.y = EYE; mesh.renderOrder = 2; mesh.frustumCulled = false; return mesh;
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(40000, 32, 20), m); mesh.position.y = EYE; mesh.renderOrder = 2; mesh.frustumCulled = false; return mesh;
 }
 function hills() {
   const group = new THREE.Group();
@@ -146,7 +146,8 @@ function tree(rand: () => number, leafList: Leaf[]) {
     key: 'bark', head: 'float gB;', color: `{float a=atan(vRest.x-${P(948, 150).x.toFixed(1)},vRest.z+${D - 6}.);vec2 p=vec2(vRest.x+vRest.z*.6+3.*texture2D(tNoise,vRest.xy/60.).r,vRest.y*.15);
       float n=texture2D(tNoise,p/34.,1.2).g,m=texture2D(tNoise,p/26.,1.2).b,l=texture2D(tNoise,vRest.xy/70.).r;gB=smoothstep(.0,.32,n)*.8+m*.7;
       diffuseColor.rgb=mix(vec3(.034,.018,.010),vec3(.135,.075,.041),gB*.72)*(.7+.7*l);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.17,.075),smoothstep(.55,.72,l)*.35);}`,
-    normal: 'normal=bumpBy(normal,-vViewPosition,gB*.42);',
+    // De longe, a casca tem menos relevo: detalhe menor que um pixel serrilha
+    normal: '{vec2 w=fwidth(vRest.xz);normal=bumpBy(normal,-vViewPosition,gB*1.43*min(1.,.12/max(w.x+w.y,1e-4)));}',
     output: '{vec3 V=normalize(vViewPosition);vec3 L=normalize((viewMatrix*vec4(sunDir,0.)).xyz);outgoingLight+=diffuseColor.rgb*vec3(2.6,1.7,1.0)*pow(1.-saturate(dot(normal,V)),2.)*saturate(dot(normal,L)+.35);}',
   });
   const group = new THREE.Group(); group.add(new THREE.Mesh(geometry, bark));
@@ -190,7 +191,7 @@ function gate(a: THREE.Vector3, b: THREE.Vector3, h: number) {
       vec3 c=mix(vec3(.060,.190,.180),vec3(.115,.300,.275),n)*(.75+.5*m);c=mix(c,vec3(.20,.36,.33),smoothstep(.56,.74,s)*.45);
       float rust=smoothstep(.615,.68,b*.7+m*.33+.10*smoothstep(12.,0.,p.y)+.03*smoothstep(.46,.5,rib));c=mix(c,mix(vec3(.115,.042,.020),vec3(.31,.118,.045),m),rust);
       c*=mix(.42,1.,smoothstep(.49,.44,rib));c*=mix(.55,1.,smoothstep(-1.,10.,p.y));gM=smoothstep(.49,.40,rib)*1.1+rust*.25*m;diffuseColor.rgb=c;}`,
-    rough: 'roughnessFactor=.62;', normal: 'normal=bumpBy(normal,-vViewPosition,gM*.8);' });
+    rough: 'roughnessFactor=.62;', normal: 'normal=bumpBy(normal,-vViewPosition,gM*2.7);' });
   const parts: THREE.BufferGeometry[] = [], box = (x: number, y: number, w: number, hh: number, t = 2.4, z = 1.2) => { const g = new THREE.BoxGeometry(w, hh, t); g.translate(x + w / 2, y + hh / 2, z); parts.push(g); };
   box(0, .8, l, h - .8, 1, 0);
   for (const s of [0, l / 2]) { box(s + .4, .8, 2.2, h); box(s + l / 2 - 2.6, .8, 2.2, h); }
@@ -247,27 +248,33 @@ function curb() {
 
 /** Pedras, folhas secas e gravetos do primeiro plano. */
 function litter(rand: () => number) {
-  const group = new THREE.Group(), base = new THREE.IcosahedronGeometry(1, 3), stoneMat = patch(new THREE.MeshStandardMaterial({ roughness: .85 }), { key: 'stone', color: '{float n=texture2D(tNoise,vPos.xz*.19).r,m=texture2D(tNoise,vPos.xy*.42).b;diffuseColor.rgb=mix(vec3(.23,.135,.090),vec3(.50,.345,.245),n*.7+m*.4)*mix(.5,1.,smoothstep(-.7,.3,vRest.y));}' });
-  const p = base.getAttribute('position');
-  for (let i = 0; i < p.count; i++) { p.setXYZ(i, ...stoneShape(p.getX(i), p.getY(i), p.getZ(i))); } base.computeVertexNormals();
-  const mesh = new THREE.InstancedMesh(base, stoneMat, STONES.length), m = new THREE.Matrix4(), q = new THREE.Quaternion();
-  STONES.forEach((s, i) => mesh.setMatrixAt(i, m.compose(V(s.x, s.y, s.z), q.setFromEuler(new THREE.Euler(...s.turn)), V(...STONE_SCALE).multiplyScalar(s.size))));
-  mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; group.add(mesh);
+  const group = new THREE.Group(), stoneMat = patch(new THREE.MeshStandardMaterial({ roughness: .85 }), { key: 'stone', color: '{float n=texture2D(tNoise,vPos.xz*.19).r,m=texture2D(tNoise,vPos.xy*.42).b;diffuseColor.rgb=mix(vec3(.23,.135,.090),vec3(.50,.345,.245),n*.7+m*.4)*mix(.5,1.,smoothstep(-.7,.3,vRest.y));}' });
+  const pebble = (detail: number) => { const g = new THREE.IcosahedronGeometry(1, detail), p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) p.setXYZ(i, ...stoneShape(p.getX(i), p.getY(i), p.getZ(i))); g.computeVertexNormals(); return g; };
+  // Pedra que desvia bolinha tem mais detalhe e faz sombra; cascalho é só desenho.
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+  for (const solid of [true, false]) {
+    const list = STONES.filter(s => s.size >= SOLID_STONE === solid), mesh = new THREE.InstancedMesh(pebble(solid ? 3 : 1), stoneMat, list.length);
+    list.forEach((s, i) => mesh.setMatrixAt(i, m.compose(V(s.x, s.y, s.z), q.setFromEuler(new THREE.Euler(...s.turn)), V(...STONE_SCALE).multiplyScalar(s.size))));
+    mesh.castShadow = solid; mesh.receiveShadow = true; mesh.computeBoundingSphere(); group.add(mesh);
+  }
   const leafMat = patch(new THREE.MeshStandardMaterial({ roughness: .7, side: THREE.DoubleSide }), { key: 'dry-leaf', color: '{float v=smoothstep(.10,.0,abs(vRest.z)),r=smoothstep(.06,.0,abs(fract((vRest.x-abs(vRest.z)*.8)*.9)-.5)-.02);float n=texture2D(tNoise,vPos.xz*.12).r;diffuseColor.rgb=mix(vec3(.10,.125,.028),vec3(.34,.20,.06),smoothstep(.35,.65,n+vColorMix*.5-.2))*(1.+.5*v+.12*r);}'.replace('vColorMix', '(fract(vPos.x*.013)-.3)'), output: 'outgoingLight+=diffuseColor.rgb*.10;' });
   const green = leafShape(6.4, 1.75, .28, 9);
   for (const [x, y, a, s] of [[95, 604, .1, .62], [1553, 481, -.15, .80], [1612, 577, .25, .90], [1655, 441, .1, .85], [1602, 354, .3, .8], [1230, 860, 2.2, .55], [300, 545, 1.1, .6], [1480, 330, 2.8, .8], [210, 335, .6, .9]] as const) {
     const g = groundAt(x, y), leaf = new THREE.Mesh(green, leafMat); leaf.scale.set(s, s, s); leaf.position.set(g.x - 3 * s, .55 * s + .5 + height(g.x, g.z), g.z); leaf.rotation.set(.12, a, .1); leaf.castShadow = leaf.receiveShadow = true; group.add(leaf);
   }
   const g0 = groundAt(1248, 588), g1 = groundAt(1368, 594), rest = (t: number, y: number) => { const p = g0.clone().lerp(g1, t); return p.setY(height(p.x, p.z) + y); }, twig = tube([rest(0, .5), rest(.4, .75), rest(.7, .6), rest(1, .7)], .42, 14, 7), tm = new THREE.Mesh(twig, plain(0xa8764e, 'twig')); tm.castShadow = tm.receiveShadow = true; group.add(tm);
-  const tuft: Leaf[] = [], blade = leafShape(7, .34, .55, 4);
-  for (let i = 0; i < 620; i++) { const right = i < 330, t = rand(), g = groundAt(right ? 1005 + t * 700 : t * 430, right ? 221 + t * 20 : 226 - t * 12); const clump = Math.floor(t * 34); if ((clump * 7919) % 5 < 2) continue; tuft.push({ p: g.setY(height(g.x, g.z)), dir: V((rand() - .5) * 1.1, 1, (rand() - .5) * .9).normalize(), roll: rand() * 6, s: .5 + rand() * .9, hue: .3 + rand() * .6, sun: .25 + rand() * .6, ao: .8 }); }
-  group.add(leaves(tuft, blade, leafMaterial()));
   return group;
+}
+/** Capim ao pé dos muros. */
+function tufts(rand: () => number) {
+  const tuft: Leaf[] = [], blade = leafShape(7, .34, .55, 4);
+  for (let i = 0; i < 620; i++) { const right = i < 330, t = rand(), g = groundAt(right ? 1005 + t * 700 : t * 430, right ? 221 + t * 20 : 226 - t * 12); const clump = Math.floor(t * 34); if ((clump * 7919) % 5 < 2) continue; tuft.push({ p: g.setY(0), dir: V((rand() - .5) * 1.1, 1, (rand() - .5) * .9).normalize(), roll: rand() * 6, s: .5 + rand() * .9, hue: .3 + rand() * .6, sun: .25 + rand() * .6, ao: .8 }); }
+  return leaves(tuft, blade, leafMaterial());
 }
 
 /**
  * O outro lado da rua, visto quando o teco sai de lá do fundo. Montado de frente para a área e girado meia-volta em
- * torno do centro dela; medidas em cm a partir desse centro.
+ * torno de um ponto no meio dela, na escala do casario.
  */
 function acrossTheStreet(rand: () => number, lite: boolean) {
   const group = new THREE.Group(), green: Leaf[] = [], at = (x: number, d: number) => V(x, 0, -d);
@@ -287,16 +294,18 @@ function acrossTheStreet(rand: () => number, lite: boolean) {
   group.add(new THREE.Mesh(mergeGeometries(trunks)!, plain(0x4a3426, 'thin-trunk')));
   const f = lite ? .7 : 1; for (const [x, y, d, rx, ry, n, size, b] of [[20, 112, 230, 58, 38, 760, 1.05, 1], [70, 96, 236, 40, 28, 360, 1, 1], [-28, 100, 240, 36, 28, 320, 1, .9], [110, 46, 190, 44, 14, 330, .8, 1.05], [250, 92, 208, 50, 36, 420, 1.05, .9], [-250, 92, 210, 52, 36, 420, 1.05, .8], [-140, 98, 300, 60, 34, 300, 1.2, .8]]) shrub(x, y, d, rx, ry, Math.round(n * f), size, b);
   const crown = leaves(green, leafShape(8.4, 1.7, .35, lite ? 2 : 4), leafMaterial()); group.add(crown);
-  const tuft: Leaf[] = []; for (let i = 0; i < 260; i++) { const x = -200 + rand() * 400, d = (x < -70 ? 171 : x < 42 ? 185 : 176 - Math.max(0, x - 42) * .06); if (Math.floor(x / 13) % 3 === 0) continue; tuft.push({ p: V(x, CURB.height - .4, -d + 1 + rand() * 3), dir: V((rand() - .5) * 1.1, 1, (rand() - .5) * .9).normalize(), roll: rand() * 6, s: .5 + rand() * .9, hue: .3 + rand() * .6, sun: .25 + rand() * .6, ao: .8 }); }
+  const tuft: Leaf[] = []; for (let i = 0; i < 260; i++) { const x = -200 + rand() * 400, d = (x < -70 ? 171 : x < 42 ? 185 : 176 - Math.max(0, x - 42) * .06); if (Math.floor(x / 13) % 3 === 0) continue; tuft.push({ p: V(x, -.1, -d + 1 + rand() * 3), dir: V((rand() - .5) * 1.1, 1, (rand() - .5) * .9).normalize(), roll: rand() * 6, s: .5 + rand() * .9, hue: .3 + rand() * .6, sun: .25 + rand() * .6, ao: .8 }); }
   const grass = leaves(tuft, leafShape(7, .34, .55, 4), leafMaterial()); group.add(grass);
   // morros também deste lado
   const ridge = hills(); ridge.scale.set(-1, 1.15, 1); group.add(ridge);
-  group.rotation.y = Math.PI; group.position.set(ARENA.x, 0, ARENA.z); return group;
+  group.rotation.y = Math.PI; group.position.set(0, 0, -62); return group;
 }
 
 export function createScenery(lite = false) {
-  const group = new THREE.Group(), rand = random(4177), mango: Leaf[] = [], garden: Leaf[] = [];
-  group.add(sky(), hills());
+  const world = new THREE.Group(), group = new THREE.Group(), rand = random(4177), mango: Leaf[] = [], garden: Leaf[] = [];
+  // Tudo em `group` é ampliado e assentado na altura da calçada; céu, meio-fio e pedras ficam na escala da área.
+  group.scale.setScalar(TOWN); group.position.y = CURB.height - .35; world.add(group, sky(), curb(), litter(rand));
+  group.add(hills());
   // Lado esquerdo: muro de tijolo, jardim e casas
   group.add(panel(spot(-190, 205), spot(57, 262), rise(-60, 230), rise(-60, 250), wallMaterial('brick'), 7));
   group.add(panel(spot(50, 330), spot(405, 400), rise(60, 360), rise(112, 400), wallMaterial('plaster', 0xffffff, 'left'), 5));
@@ -318,14 +327,14 @@ export function createScenery(lite = false) {
   // Bicicleta encostada
   const along = w1.clone().sub(w0).normalize(), bikeAt = spot(1212, 262), R = 37 * depthOf(258) / FOCAL, bike = bicycle(R);
   for (let t = 0; t < w0.distanceTo(w1); t += .5) { const p = w0.clone().addScaledVector(along, t).add(V(-along.z, 0, along.x).multiplyScalar(4.2)); if (p.x >= spot(1212, -p.z).x) { bikeAt.copy(p); break; } }
-  bike.position.copy(bikeAt).setY(CURB.height - .4); bike.rotation.set(-.10, -Math.atan2(along.z, along.x), 0, 'YXZ'); group.add(bike);
+  bike.position.copy(bikeAt).setY(-.1); bike.scale.setScalar(.78); bike.rotation.set(-.10, -Math.atan2(along.z, along.x), 0, 'YXZ'); group.add(bike);
   // Postes e fios
   const poles: THREE.BufferGeometry[] = [], tops: THREE.Vector3[] = [];
   for (const [x, d, row, r] of [[559, 640, 60, 1.6], [615, 1000, 113, 1.8], [725, 1150, 112, 1.8], [650, 1900, 150, 2]] as const) { const p = spot(x, d), h = rise(row, d); poles.push(tube([p.clone().setY(-1), p.clone().setY(h)], r, 1, 7)); poles.push(tube([V(p.x - 11, h - 8, p.z), V(p.x + 11, h - 8, p.z)], .8, 1, 4)); tops.push(V(p.x, h - 7, p.z)); }
   const from = V(tops[0].x - 260, tops[0].y + 95, tops[0].z + 330);
   for (const o of [-9, 0, 9]) for (const [a, b] of [[from, tops[0]], [tops[0], tops[1]], [tops[1], tops[3]]]) { const m = a.clone().lerp(b, .5); m.y -= 7; poles.push(tube([a.clone().add(V(o, 0, 0)), m.add(V(o, 0, 0)), b.clone().add(V(o, 0, 0))], .22, 10, 3)); }
   group.add(new THREE.Mesh(mergeGeometries(poles)!, plain(0x4a3a30, 'pole')));
-  group.add(tree(rand, mango), curb(), acrossTheStreet(random(911), lite));
+  group.add(tree(rand, mango), acrossTheStreet(random(911), lite));
   // Jardim à esquerda e árvores ao fundo
   for (const [x, y, rx, ry, d, n, s, b] of [[95, 60, 90, 70, 300, 760, .92, .85], [205, 70, 95, 90, 330, 900, .85, 1.0], [320, 96, 74, 74, 350, 720, .75, 1.1], [385, 52, 52, 60, 345, 380, .7, 1.1], [90, 165, 62, 38, 275, 320, .85, .7], [180, 182, 60, 30, 300, 240, .7, .7], [265, 178, 60, 34, 320, 220, .7, .85], [345, 150, 40, 36, 360, 160, .7, 1.0]] as const) bush(garden, rand, x, y, rx, ry, d, n, s, b);
   const trunks: THREE.BufferGeometry[] = [];
@@ -334,11 +343,11 @@ export function createScenery(lite = false) {
   for (const [x, y, rx, ry, d, n, s, b] of [[836, 148, 46, 40, 520, 340, .95, 1.1], [612, 166, 30, 30, 1050, 260, 1.4, .9], [722, 178, 26, 24, 1200, 200, 1.5, .9], [580, 190, 22, 12, 900, 90, 1.3, .7], [1010, 60, 60, 60, 372, 260, .9, .6], [1160, 30, 90, 46, 372, 380, .95, 1.0], [1290, 14, 80, 34, 330, 300, .9, 1.1], [1500, -18, 130, 26, 262, 260, .8, 1.0]] as const) bush(garden, rand, x, y, rx, ry, d, n, s, b);
   // vasos
   const pot = new THREE.LatheGeometry([[0, 0], [5, 0], [6.8, 10], [7.4, 10.4], [7.4, 12], [6, 12]].map(([x, y]) => new THREE.Vector2(x, y)), 20), clay = plain(0x9a5233, 'clay');
-  for (const [x, d, s] of [[84, 268, .95], [272, 330, .8], [140, 280, .7]] as const) { const m = new THREE.Mesh(pot, clay); m.position.copy(spot(x, d)).setY(CURB.height - .4); m.scale.setScalar(s); group.add(m); }
+  for (const [x, d, s] of [[84, 268, .95], [272, 330, .8], [140, 280, .7]] as const) { const m = new THREE.Mesh(pot, clay); m.position.copy(spot(x, d)).setY(-.1); m.scale.setScalar(s); group.add(m); }
   const mat = leafMaterial();
-  group.add(leaves(mango, leafShape(12.5, 1.65, .45, lite ? 4 : 5), mat), leaves(garden, leafShape(7.6, 1.7, .35, lite ? 2 : 4), mat), litter(rand));
+  group.add(leaves(mango, leafShape(12.5, 1.65, .45, lite ? 4 : 5), mat), leaves(garden, leafShape(7.6, 1.7, .35, lite ? 2 : 4), mat), tufts(rand));
   // Clarão do sol atravessando a copa
   const flare = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec2 u;void main(){u=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;void main(){float r=length(u)*2.;float g=pow(max(0.,1.-r),2.6);gl_FragColor=vec4(vec3(1.,.60,.24)*g*.26,1.);}' }));
   flare.position.copy(spot(400, 250)); flare.position.y = rise(28, 250); flare.scale.setScalar(330); flare.renderOrder = 5; group.add(flare);
-  return group;
+  return world;
 }

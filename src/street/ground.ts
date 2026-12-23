@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import type { Baked } from './bake.ts';
-import { ARENA, CELL, CURB, height, slope } from './field.ts';
+import { ARENA, CELL, CURB, height, LINE, RING, slope } from './field.ts';
 import { MAX_MARBLES, patch } from './light.ts';
 
-export const RING = { x: -1.2, z: -65, radius: 28 };
 const TILE = 47;
 
 /** Sombra, luz focada pelo vidro e contato das burquinhas, calculados analiticamente no chão. */
@@ -31,7 +30,7 @@ function lines(center: number, half: number, far: number[]) {
   return [...far.map(v => center - w / 2 - v).reverse(), ...list, ...far.map(v => center + w / 2 + v)];
 }
 function relief() {
-  const far = [60, 240, 900, 3600], xs = lines(ARENA.x, ARENA.halfX, far), zs = lines(ARENA.z, ARENA.halfZ, far), pos: number[] = [], normal: number[] = [], index: number[] = [];
+  const far = [60, 240, 900, 3600, 16000], xs = lines(ARENA.x, ARENA.halfX, far), zs = lines(ARENA.z, ARENA.halfZ, far), pos: number[] = [], normal: number[] = [], index: number[] = [];
   for (const z of zs) for (const x of xs) { const s = slope(x, z), l = Math.hypot(s.x, 1, s.z); pos.push(x, height(x, z), z); normal.push(-s.x / l, 1 / l, -s.z / l); }
   const w = xs.length; for (let j = 0; j + 1 < zs.length; j++) for (let i = 0; i + 1 < w; i++) { const a = j * w + i; index.push(a, a + w, a + 1, a + 1, a + w, a + w + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)); g.setIndex(index); return g;
@@ -53,13 +52,13 @@ export function createGround(b: Baked) {
       dirt*=.90*mix(.74,1.24,macro)*mix(.93,1.07,macro2);dirt=mix(dirt,dirt*vec3(1.12,.98,.86),macro2);
       // círculo riscado com giz
       vec2 rd=g-ring.xy;float wob=(texture2D(tNoise,g/64.).r-.5)*2.2+(texture2D(tNoise,g/17.).b-.5)*.9;
-      float e=length(rd)-ring.z+wob*.62,w=.40+.62*texture2D(tNoise,g/47.+.6).r;
+      vec2 mark=abs(g-vec2(${LINE.x.toFixed(1)},${(LINE.z - 4).toFixed(1)}));float e=min(abs(length(rd)-ring.z+wob*.62),length(vec2(max(0.,mark.x-46.),mark.y+wob*.3))),w=.40+.62*texture2D(tNoise,g/47.+.6).r;
       float dust=texture2D(tNoise,g/9.7).b*.75+texture2D(tNoise,g/3.1).b*.35+c1.a*.30-.10;
-      gChalk=smoothstep(w*1.35,w*.35,abs(e))*smoothstep(.42,.62,dust)*(.62+.6*texture2D(tNoise,g/23.).r)+.42*exp(-pow(e/(w*2.3),2.))*smoothstep(.60,.80,dust);
+      gChalk=smoothstep(w*1.35,w*.35,e)*smoothstep(.42,.62,dust)*(.62+.6*texture2D(tNoise,g/23.).r)+.42*exp(-pow(e/(w*2.3),2.))*smoothstep(.60,.80,dust);
       gChalk=clamp(gChalk,0.,1.)*.92;
       dirt=mix(dirt,vec3(.86,.77,.67),gChalk);
       // baixadas mais escuras e úmidas, lombadas mais claras e secas
-      dirt*=mix(.62,1.24,smoothstep(-.7,.7,vPos.y));
+      dirt*=mix(.62,1.24,smoothstep(-1.5,1.5,vPos.y));
       diffuseColor.rgb=dirt;`,
     rough: 'roughnessFactor=mix(.93,.66,smoothstep(.45,.9,gHigh));',
     normal: 'normal=normalize((viewMatrix*vec4(normalize(vec3(-gGrad.x*1.95+vRestN.x/vRestN.y*2.1,1.,-gGrad.y*1.95+vRestN.z/vRestN.y*2.1)),0.)).xyz);',

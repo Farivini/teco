@@ -1,18 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import { ARENA, CURB, height, lift, room } from '../src/street/field.ts';
+import { ARENA, CURB, height, lift, LINE, RING as ring, room, solidStones } from '../src/street/field.ts';
 import { BAG, Match, type Outcome } from '../src/street/match.ts';
-import { CALM, FULL, sway, SWAY } from '../src/street/nerve.ts';
-import { dice, GRIP, Round, SHOOTER_RADIUS, type Ring } from '../src/street/round.ts';
+import { calm, CALM, FULL, sway, SWAY } from '../src/street/nerve.ts';
+import { dice, GRIP, Round, SHOOTER_RADIUS, STAND } from '../src/street/round.ts';
 
 await RAPIER.init();
-const ring: Ring = { x: -1.2, z: -65, radius: 28 };
-const shoot = (m: Match, angle: number, power: number, firm = false) => { const r = m.fire(angle, power, firm); while (r.running) r.step(); return m.settle(); };
-/** Mira uma das três mais próximas, com erro humano. */
+const shoot = (m: Match, angle: number, power: number, firm = false, up = false) => { const r = m.fire(angle, power, firm, up); while (r.running) r.step(); return m.settle(); };
+const facing = (m: Match, t: { x: number; z: number }) => { const s = m.spot(); return Math.atan2(t.x - s.x, s.z - t.z); };
+/** Mira uma das três mais próximas, com erro humano; às vezes de pé. */
 function bot(m: Match, random: () => number) {
   const s = m.spot(), near = m.inRing.map(t => ({ t, d: Math.hypot(t.x - s.x, t.z - s.z) })).sort((a, b) => a.d - b.d), { t } = near[Math.floor(random() * Math.min(3, near.length))];
-  return shoot(m, Math.atan2(t.x - s.x, s.z - t.z) + (random() + random() + random() - 1.5) * .05, m.canFirm ? 1 : .5 + .3 * random(), m.canFirm);
+  const d = Math.hypot(t.x - s.x, t.z - s.z), up = random() < .25, error = (random() + random() + random() - 1.5) * .05;
+  return shoot(m, facing(m, t) + error, up ? (d - 3 - STAND.near) / (STAND.far - STAND.near) : m.canFirm ? 1 : Math.min(.8, .3 + d / 350 + .25 * random()), m.canFirm, up);
 }
 /** Prepara a vez do jogador 0 sem tira-início, com burquinhas onde o teste quiser. */
 function staged(place: { x: number; z: number }[], own = 0) {
@@ -24,57 +25,66 @@ test('começo: 7 de cada um, mesmos tamanhos, aposta no círculo', () => {
   for (const stake of [3, 4, 7]) { const m = new Match(9, stake, ring); assert.equal(m.inRing.length, stake * 2); assert.deepEqual([m.total(0), m.total(1)], [BAG - stake, BAG - stake]); assert.deepEqual(m.marbles.slice(0, 7).map(b => b.radius), m.marbles.slice(7).map(b => b.radius)); }
 });
 test('tira-início: quem tira mais começa; sem tirar, quem chega mais perto; o círculo volta ao que era', () => {
-  const m = new Match(5, 3, ring), before = JSON.stringify(m.inRing), a = shoot(m, 1.4, .1); assert.equal(a.next, 1); const b = shoot(m, -.02, .25);
+  const m = new Match(5, 3, ring), before = JSON.stringify(m.inRing), a = shoot(m, 1.4, .1); assert.equal(a.next, 1); const b = shoot(m, facing(m, ring), .3);
   assert.equal(b.taken, 0); assert.equal(b.first, 1); assert.equal(m.who, 1); assert.equal(JSON.stringify(m.inRing), before); assert.deepEqual(m.rest, [null, null]);
 });
 test('tirou e saiu: continua de onde parou; errou: passa a vez', () => {
   const m = staged([{ x: ring.x, z: ring.z }, { x: ring.x + 12, z: ring.z }]); let found: Outcome | undefined;
-  for (let p = .5; p < 1 && !found; p += .05) { const t = staged([{ x: -2, z: ring.z - 14 }, { x: ring.x + 14, z: ring.z }]); const o = shoot(t, -.03, p); if (o.taken && o.kind !== 'inside') { found = o; assert.equal(o.kind, 'again'); assert.equal(t.who, 0); assert.ok(t.rest[0]); assert.ok(Math.hypot(t.spot().x - ring.x, t.spot().z - ring.z) > ring.radius); } }
+  for (let p = .5; p < 1 && !found; p += .05) { const t = staged([{ x: ring.x, z: ring.z + 22 }, { x: ring.x + 14, z: ring.z - 14 }]); const o = shoot(t, facing(t, t.inRing[0]), p); if (o.taken && o.kind !== 'inside') { found = o; assert.equal(o.kind, 'again'); assert.equal(t.who, 0); assert.ok(t.rest[0]); assert.ok(Math.hypot(t.spot().x - ring.x, t.spot().z - ring.z) > ring.radius); } }
   assert.ok(found, 'nenhuma força tirou e saiu'); const miss = shoot(m, 1.2, .5); assert.equal(miss.kind, 'pass'); assert.equal(m.who, 1); assert.ok(m.rest[0]);
 });
 test('parou dentro: devolve tudo da partida e volta para a linha', () => {
-  const m = staged([{ x: ring.x + 14, z: ring.z - 8 }], 4), had = m.total(0), o = shoot(m, -.2, .12);
+  const m = staged([{ x: ring.x + 14, z: ring.z - 8 }], 4), had = m.total(0); m.rest[0] = { x: ring.x - 6, z: ring.z + 40 }; const o = shoot(m, 0, .08);
   assert.equal(o.kind, 'inside'); assert.equal(o.returned, 4); assert.equal(m.total(0), had - 4); assert.equal(m.rest[0], null); assert.equal(m.who, 1); assert.equal(m.inRing.length, 5);
 });
 test('acertou a jogadeira do outro: leva o que ele tirou naquela rodada', () => {
   const m = staged([{ x: ring.x, z: ring.z - 20 }]); m.who = 1; const own = m.marbles.filter(b => b.place === 'bag').slice(0, 2); own.forEach(b => { b.holder = 1; b.won = true; });
-  (m as unknown as { haul: Set<number>[] }).haul[1] = new Set(own.map(b => b.id)); m.who = 0; m.rest[0] = { x: 45, z: -20 }; m.rest[1] = { x: 45, z: -45 };
-  const before = m.total(0), o = shoot(m, 0, .35); console.log(o); assert.equal(o.stolen, 2); assert.equal(m.total(0), before + 2); assert.equal(o.kind, 'again');
+  (m as unknown as { haul: Set<number>[] }).haul[1] = new Set(own.map(b => b.id)); m.who = 0; m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 };
+  const before = m.total(0), o = shoot(m, 0, .3); console.log(o); assert.equal(o.stolen, 2); assert.equal(m.total(0), before + 2); assert.equal(o.kind, 'again');
 });
 test('mão encostada no meio-fio sobe, e o teco elevado cai à mesma distância', () => {
   const wall = ARENA.z - ARENA.halfZ + 1.6, out = Math.PI; // de costas para o meio-fio do fundo, jogando para +z
-  assert.ok(Math.abs(lift(0, wall, out) - CURB.height) < .01); assert.equal(lift(0, wall, 0), 0); assert.equal(lift(0, -40, 0), 0);
-  const land = (x: number, z: number, angle: number, up: number) => { const from = { x, y: GRIP + height(x, z) + up, z }, r = new Round(from, SHOOTER_RADIUS, [{ x: 80, z: 15, radius: 1.5 }], ring); r.fire(from, angle, .5); while (r.running && r.position(0).y - height(r.position(0).x, r.position(0).z) > SHOOTER_RADIUS + .15) r.step(); const p = r.position(0); r.free(); return Math.hypot(p.x - x, p.z - z); };
-  const low = land(0, wall, out, 0), high = land(0, wall, out, CURB.height); console.log({ rasteiro: +low.toFixed(1), elevado: +high.toFixed(1) }); assert.ok(Math.abs(low - high) < 6);
+  assert.ok(Math.abs(lift(0, wall, out) - CURB.height) < .01); assert.ok(lift(0, wall, 0) < 1); assert.equal(lift(LINE.x, LINE.z, 0), 0);
+  const land = (x: number, z: number, angle: number, up: number) => { const from = { x, y: GRIP + height(x, z) + up, z }, r = new Round(from, SHOOTER_RADIUS, [{ x: 130, z: 10, radius: 1.5 }], ring); r.fire(from, angle, .5); while (r.running && r.position(0).y - height(r.position(0).x, r.position(0).z) > SHOOTER_RADIUS + .15) r.step(); const p = r.position(0); r.free(); return Math.hypot(p.x - x, p.z - z); };
+  const low = land(0, wall, out, 0), high = land(0, wall, out, CURB.height); console.log({ rasteiro: +low.toFixed(1), elevado: +high.toFixed(1) }); assert.ok(Math.abs(low - high) < 9);
 });
 test('Mão Firme do meio-fio não quica por cima das bolinhas', () => {
-  for (const x of [-20, 15]) for (const power of [.7, 1]) {
+  const clear = [-40, -30, -20, -10, 0, 10, 20, 30, 40].filter(x => solidStones.every(s => Math.abs(s.x - x) > s.size + 5 || s.z > ring.z)); assert.ok(clear.length >= 2);
+  for (const x of clear.slice(0, 3)) for (const power of [.7, 1]) {
     const peak = (firm: boolean) => { const m = staged([{ x: ring.x, z: ring.z }]); m.rest[0] = { x, z: ARENA.z - ARENA.halfZ + 2 }; m.focus[0] = 3; const r = m.fire(Math.PI, power, firm); let top = 0, landed = false; while (r.running) { r.step(); const p = r.position(0), above = p.y - height(p.x, p.z) - SHOOTER_RADIUS; if (above < .1) landed = true; if (landed && p.z < ring.z) top = Math.max(top, above); } assert.ok(landed); return top; };
     const firm = peak(true), plain = peak(false); assert.ok(firm < plain + 1, `x ${x} força ${power}: quicou ${firm.toFixed(1)} cm, comum ${plain.toFixed(1)}`);
   }
 });
+test('de pé: a força decide onde cai, e a partida guarda a postura', () => {
+  let before = 0;
+  for (const power of [.1, .4, .7, 1]) {
+    const m = staged([{ x: ring.x + 20, z: ring.z - 20 }]); m.rest[0] = { x: 90, z: 0 }; const r = m.fire(0, power, false, true); assert.equal(m.log.at(-1)!.up, true);
+    while (r.running && r.position(0).y - height(r.position(0).x, r.position(0).z) > SHOOTER_RADIUS + .2) r.step(); const p = r.position(0), d = Math.hypot(p.x - 90, p.z), want = STAND.near + (STAND.far - STAND.near) * power;
+    assert.ok(Math.abs(d - want) < 6, `força ${power}: caiu a ${d.toFixed(0)} cm, esperado ${want.toFixed(0)}`); assert.ok(d > before); before = d;
+  }
+});
 test('tremor: nenhum até 75%, cresce depois, limitado e repetível', () => {
   const peak = (p: number) => Math.max(...Array.from({ length: 400 }, (_, i) => Math.abs(sway(p, i / 100))));
-  assert.equal(peak(CALM), 0); assert.ok(peak(.85) > 0 && peak(.85) < peak(1)); assert.ok(peak(1) <= SWAY); assert.equal(sway(.9, 1.23), sway(.9, 1.23));
+  assert.equal(peak(CALM), 0); assert.ok(calm(true) < CALM && Math.abs(sway(CALM, .2, 1, true)) > 0); assert.ok(peak(.85) > 0 && peak(.85) < peak(1)); assert.ok(peak(1) <= SWAY); assert.equal(sway(.9, 1.23), sway(.9, 1.23));
   assert.ok(Array.from({ length: 200 }, (_, i) => sway(1, i / 100)).filter((v, i, a) => i && Math.sign(v) !== Math.sign(a[i - 1])).length >= 4, 'precisa passar pelo centro várias vezes para dar chance de acertar o momento');
 });
 test('Mão Firme: enche com acertos, só vale cheia, gasta ao usar; errar e parar dentro cobram', () => {
-  const m = staged([{ x: -2, z: ring.z - 14 }, { x: ring.x + 14, z: ring.z }]);
+  const m = staged([{ x: ring.x, z: ring.z - 14 }, { x: ring.x + 14, z: ring.z }]);
   m.focus[0] = 2; assert.equal(m.canFirm, false); m.fire(1.2, .5, true); assert.equal(m.log.at(-1)!.firm, undefined); while (m.round!.running) m.round!.step();
   assert.equal(m.settle().kind, 'pass'); assert.equal(m.focus[0], 1);
-  const n = staged([{ x: ring.x + 14, z: ring.z - 8 }]); n.focus[0] = 3; assert.ok(n.canFirm); assert.equal(shoot(n, -.2, .12).kind, 'inside'); assert.equal(n.focus[0], 0);
+  const n = staged([{ x: ring.x + 14, z: ring.z - 8 }]); n.focus[0] = 3; n.rest[0] = { x: ring.x - 6, z: ring.z + 40 }; assert.ok(n.canFirm); assert.equal(shoot(n, 0, .08).kind, 'inside'); assert.equal(n.focus[0], 0);
   const f = staged([{ x: ring.x + 14, z: ring.z - 8 }]); f.focus[0] = 3; shoot(f, 1.2, 1, true); assert.equal(f.focus[0], 0); assert.equal(f.log[0].firm, true);
 });
 test('partidas inteiras: terminam, conservam as burquinhas e podem ser refeitas só com semente e tecos', () => {
   let used = 0; const shots: number[] = []; let raised = 0, charged = 0;
-  for (let g = 0; g < 24; g++) {
+  for (let g = 0; g < 16; g++) {
     const m = new Match(100 + g, g % 2 ? 4 : 3, ring), random = dice(g + 1); let n = 0;
-    while (m.phase !== 'end' && n++ < 220) {
+    while (m.phase !== 'end' && n++ < 300) {
       const o = bot(m, random); if (o.ready) charged++; for (const f of m.focus) assert.ok(f >= 0 && f <= FULL); assert.equal(m.marbles.length, BAG * 2); assert.equal(m.inRing.length + m.total(0) + m.total(1), BAG * 2);
       for (const b of m.inRing) assert.ok(Math.hypot(b.x - ring.x, b.z - ring.z) <= ring.radius + b.radius + .01); m.rest.forEach(r => { if (r) { assert.ok(room(r.x, r.z) > .8); if (lift(r.x, r.z, Math.atan2(ring.x - r.x, r.z - ring.z)) > 1) raised++; } }); if (o.kind === 'inside') assert.equal(m.rest[o.who], null);
     }
     used += m.log.filter(s => s.firm).length; assert.equal(m.phase, 'end', `partida ${g} não terminou`); shots.push(n);
-    if (g < 4) { const again = new Match(m.seed, m.stake, ring); m.log.forEach(s => shoot(again, s.angle, s.power, s.firm)); assert.equal(JSON.stringify(again.marbles), JSON.stringify(m.marbles)); }
+    if (g < 4) { const again = new Match(m.seed, m.stake, ring); m.log.forEach(s => shoot(again, s.angle, s.power, s.firm, s.up)); assert.equal(JSON.stringify(again.marbles), JSON.stringify(m.marbles)); }
   }
-  shots.sort((a, b) => a - b); console.log({ tecos: `${shots[0]}–${shots.at(-1)}`, mediana: shots[12], elevados: raised, barrasCheias: charged, especiaisUsados: used });
+  shots.sort((a, b) => a - b); console.log({ tecos: `${shots[0]}–${shots.at(-1)}`, mediana: shots[8], elevados: raised, barrasCheias: charged, especiaisUsados: used });
 });

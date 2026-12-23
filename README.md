@@ -20,7 +20,7 @@ O teste de navegador local executa a compilação previamente produzida por `npm
 O arquivo [AGENTS.md](AGENTS.md) registra acordos, estado das etapas e passagem de trabalho entre Codex e Claude. O arquivo [CLAUDE.md](CLAUDE.md) aponta para a mesma fonte.
 
 ## Teco na rua
-Abra `/rua.html`. Partida para dois no mesmo celular: cada um tem 7 burquinhas e uma jogadeira, e os dois combinam quantas põem no círculo. Arraste para mirar, segure para carregar e solte para o teco (no teclado: setas e espaço). As regras aparecem na abertura e estão em `src/street/match.ts`. O relevo e as pedras desviam as burquinhas, e o meio-fio as devolve. Tudo é gerado por código, sem imagens, modelos ou áudio externos. Parâmetros de inspeção: `?seed=N` repete um sorteio, `?camera=x,y,z` move a câmera e `?debug` expõe a cena e a partida em `window.teco`.
+Abra `/rua.html`. Partida para dois no mesmo celular: cada um tem 7 burquinhas e uma jogadeira, e os dois combinam quantas põem no círculo. Arraste o cenário para virar; pegue na mão, puxe para trás e solte para o teco. Voltar o dedo diminui a força ou desiste. Dá para jogar agachado ou de pé. No teclado: setas para virar e dar força, Shift para ajuste fino, espaço para tecar, Esc para desistir, C para trocar a postura e Q para virar para o rival ou o círculo. As regras aparecem na abertura e estão em `src/street/match.ts`. O relevo e as pedras desviam as burquinhas, e o meio-fio as devolve. Tudo é gerado por código, sem imagens, modelos ou áudio externos. Parâmetros de inspeção: `?seed=N` repete um sorteio, `?camera=x,y,z` move a câmera e `?debug` expõe a cena e a partida em `window.teco`.
 
 `npm run test:geometry` cobre a mão e a física da rodada; `npm test` cobre as telas.
 

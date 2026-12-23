@@ -4,7 +4,11 @@ import { depthAt, FOCAL, groundAt } from './view.ts';
  * Terreno da partida: relevo, pedras e meio-fio. É a única fonte tanto da malha quanto dos colisores,
  * então o que se vê é o que a burquinha sente. Medidas em cm, sem dependência de tela.
  */
-export const ARENA = { x: 0, z: -62, halfX: 105, halfZ: 97, corner: 38 };
+export const ARENA = { x: 0, z: -135, halfX: 165, halfZ: 185, corner: 60 };
+/** Círculo de giz e linha de onde se joga no começo (centro da jogadeira na mão). */
+export const RING = { x: -1.2, z: -151, radius: 32 }, LINE = { x: -.3, z: -21.1 };
+/** O casario foi montado em torno da vista de referência; ampliado, a mesma vista ganha portas e muros do tamanho de gente. */
+export const TOWN = 3.4;
 export const CURB = { height: 5, width: 5 };
 /** Lado da célula da matriz de alturas. */
 export const CELL = 2.5;
@@ -25,7 +29,7 @@ function wave(x: number, z: number) {
 export function height(x: number, z: number) {
   const edge = room(x, z); if (edge <= 0) return edge < -CURB.width * .9 ? CURB.height - .35 : 0;
   const hand = Math.hypot(x, Math.max(0, -21 - z, z - 14));
-  return (wave(x / 25 + 3.3, z / 25 + 8.1) * .85 + wave(x / 11 + 40.7, z / 11 + 2.9) * .24) * smooth(9, 24, hand) * smooth(0, 14, edge);
+  return (wave(x / 60 + 7.1, z / 60 + 1.7) * 1.5 + wave(x / 25 + 3.3, z / 25 + 8.1) * 1.05 + wave(x / 11 + 40.7, z / 11 + 2.9) * .34) * smooth(9, 26, hand) * smooth(0, 16, edge);
 }
 /**
  * Quanto a mão precisa subir para jogar deste ponto nesta direção: o meio-fio ou outra bolinha atrás da jogadeira
@@ -35,6 +39,8 @@ export function lift(x: number, z: number, angle: number, others: { x: number; z
   const dx = Math.sin(angle), dz = -Math.cos(angle); let space = Infinity, up = 0;
   for (let back = 3; back <= 15; back += 3) for (const side of [-5, 0, 7]) space = Math.min(space, room(x - dx * back - dz * side, z - dz * back + dx * side));
   up = CURB.height * (1 - smooth(0, 4, space));
+  // lombada sob o punho: a mão assenta no ponto mais alto
+  const here = height(x, z); for (let back = 0; back <= 12; back += 4) for (const side of [-4, 0, 5]) { const px = x - dx * back - dz * side, pz = z - dz * back + dx * side; if (room(px, pz) > 0) up = Math.max(up, height(px, pz) - here); }
   for (const o of others) {
     const ox = o.x - x, oz = o.z - z, back = -(ox * dx + oz * dz), side = -ox * dz + oz * dx, gap = Math.hypot(Math.max(0, -back, back - 15), Math.max(0, -5 - side, side - 7)) - o.radius;
     up = Math.max(up, (o.radius * 2 + .3) * (1 - smooth(0, 3, gap)));
@@ -44,17 +50,17 @@ export function lift(x: number, z: number, angle: number, others: { x: number; z
 export function slope(x: number, z: number) { const e = .5; return { x: (height(x + e, z) - height(x - e, z)) / (2 * e), z: (height(x, z + e) - height(x, z - e)) / (2 * e) }; }
 
 function random(seed: number) { let x = seed; return () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) / 4294967296; }; }
-/** Pedra: (coluna, linha, raio) em pixels da referência. As primeiras copiam a imagem; as demais são sorteadas uma única vez. */
+/** As primeiras pedras copiam a imagem de referência (coluna, linha, raio em pixels); as demais são sorteadas uma única vez. */
 export const STONES: Stone[] = (() => {
   const rand = random(4177), px: [number, number, number][] = [[445, 797, 17], [345, 756, 15], [375, 664, 14], [1267, 689, 15], [1135, 649, 16], [1545, 746, 17], [1378, 786, 15], [1478, 581, 15], [1290, 550, 10], [495, 602, 11], [1437, 523, 14], [1258, 437, 15], [560, 832, 12], [905, 505, 5], [1060, 900, 10], [250, 880, 12], [640, 420, 5], [1200, 470, 6]];
-  const placed = px.length;
-  for (let i = 0; i < 150; i++) { const near = rand(); px.push([rand() * 1800 - 60, 262 + near * 660, 2 + rand() * rand() * (4 + near * 7)]); }
-  // ao pé do muro e da calçada
-  for (let i = 0; i < 90; i++) { const right = i < 60, t = rand(); px.push(right ? [1010 + t * 690, 219 + t * 21 + rand() * 5, 4 + rand() * 8] : [t * 420, 226 - t * 14 + rand() * 4, 4 + rand() * 8]); }
-  return px.map(([x, y, r], i) => {
-    const g = groundAt(x, y), size = r * depthAt(-g.z) / FOCAL; if (Math.abs(g.x) < 9 && g.z > -40 && g.z < 0 && i >= placed) g.x += 30;
-    return { x: g.x, y: height(g.x, g.z) + size * .25, z: g.z, size, turn: [rand() * .6, rand() * 6, rand() * .6] as [number, number, number] };
-  }).filter(s => { const edge = room(s.x, s.z); return edge > s.size + .4 || edge < -CURB.width - s.size - .4; });
+  const list = px.map(([x, y, r]) => { const g = groundAt(x, y); return { x: g.x, z: g.z, size: r * depthAt(-g.z) / FOCAL }; });
+  for (let i = 0; i < 330; i++) list.push({ x: ARENA.x + (rand() * 2 - 1) * (ARENA.halfX + 60), z: ARENA.z + (rand() * 2 - 1) * (ARENA.halfZ + 60), size: .16 + rand() * rand() * rand() * 1.05 });
+  return list.map(({ x, z, size }) => ({ x, y: height(x, z) + size * .25, z, size, turn: [rand() * .6, rand() * 6, rand() * .6] as [number, number, number] })).filter(s => {
+    const edge = room(s.x, s.z), toRing = Math.hypot(s.x - RING.x, s.z - RING.z) - RING.radius;
+    if (Math.abs(s.x - LINE.x) < 9 && s.z > LINE.z - 22 && s.z < LINE.z + 30) return false; // lugar da mão
+    if (toRing < 3 && s.size > .34) return false; // dentro do círculo só cascalho: a turma limpa antes de jogar
+    return edge > s.size + .4 || edge < -CURB.width - s.size - .4;
+  });
 })();
 /** Deformação da pedra a partir de uma esfera unitária, e o achatamento aplicado depois. */
 export const STONE_SCALE = [1, .62, .85] as const;

@@ -8,7 +8,7 @@ import { ARENA, CELL, CURB, curbPath, height, solidStones, STONE_SCALE, stoneSha
  */
 export type Vec = { x: number; y: number; z: number };
 export type Ring = { x: number; z: number; radius: number };
-export type Hit = { type: 'glass'; speed: number } | { type: 'stone'; speed: number } | { type: 'goal'; id: number; count: number };
+export type Hit = { type: 'glass' | 'dirt'; speed: number } | { type: 'stone'; speed: number } | { type: 'goal'; id: number; count: number };
 export type Target = { x: number; z: number; radius: number };
 /** Força (m/s na menor e na maior carga), freio da terra (m/s²) e peso da jogadeira em relação a uma burquinha igual e quanto o meio-fio devolve. */
 export type Tuning = { slow: number; fast: number; roll: number; heavy: number; curb: number };
@@ -16,10 +16,12 @@ export type Tuning = { slow: number; fast: number; roll: number; heavy: number; 
  * Escolhido por varredura (checks/street-balance.test.ts): o melhor fica perto de 70%. Com tudo, a jogadeira passa por
  * cima das burquinhas próximas, bate no meio-fio e volta.
  */
-export const TUNING: Tuning = { slow: .85, fast: 7, roll: 2.5, heavy: 1, curb: .5 };
+export const TUNING: Tuning = { slow: .85, fast: 8.5, roll: 2.5, heavy: 1, curb: .5 };
 /** Raio (cm) da jogadeira em jogo e dos três tamanhos de burquinha, com a chance de cada um. */
 export const SHOOTER_RADIUS = 1.5, SIZES = [{ radius: 1.1, chance: .3 }, { radius: 1.5, chance: .55 }, { radius: 2.25, chance: .15 }];
 export const TICK = 1 / 240;
+/** De pé: altura (cm) da mão acima da pegada no chão, distância (cm) onde a burquinha cai na menor e na maior força, e tempo de voo (s): o menor e o que cresce por metro. */
+export const STAND = { hand: 76, near: 25, far: 210, time: .09, longer: .085 };
 /** Massa (kg) por cm³ de raio ao cubo: todas são do mesmo vidro, então o peso acompanha o tamanho. */
 const GLASS = .0105;
 /** Unidades do Rapier por metro, e centímetros por unidade. */
@@ -48,7 +50,7 @@ function terrain(world: RAPIER.World, bounce: number) {
   world.createCollider(RAPIER.ColliderDesc.heightfield(rows, columns, heights, { x: w / CM, y: 1, z: d / CM }, RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES).setTranslation(ARENA.x / CM, 0, ARENA.z / CM).setFriction(.6).setRestitution(.18).setRestitutionCombineRule(least));
   for (const s of solidStones) {
     const hull = new Float32Array(BALL.flatMap(([x, y, z]) => stoneShape(x, y, z).map((v, k) => v * STONE_SCALE[k] * s.size / CM))), stone = RAPIER.ColliderDesc.convexHull(hull);
-    if (stone) hard.add(world.createCollider(stone.setTranslation(s.x / CM, s.y / CM, s.z / CM).setRotation(quaternion(...s.turn)).setFriction(.5).setRestitution(.45).setRestitutionCombineRule(least)).handle);
+    if (stone) hard.add(world.createCollider(stone.setTranslation(s.x / CM, s.y / CM, s.z / CM).setRotation(quaternion(...s.turn)).setFriction(.5).setRestitution(.3).setRestitutionCombineRule(least)).handle);
   }
   // O colisor é bem mais alto que o desenho: nem uma burquinha que saltou passa por cima.
   const path = curbPath(), tall = 100, half = CURB.width / 2;
@@ -58,6 +60,20 @@ function terrain(world: RAPIER.World, bounce: number) {
   }
   return hard;
 }
+const built = new Map<number, { bytes: Uint8Array; hard: Set<number> }>();
+/**
+ * Mundo novo com a rua pronta. Montar a rua custa dezenas de milissegundos, então isso acontece uma vez só e cada teco
+ * parte de uma cópia: mesmo estado inicial, mesmo resultado.
+ */
+export function street(bounce = TUNING.curb): { world: RAPIER.World; hard: Set<number>; bounce: number } {
+  if (spare && spare.bounce === bounce) { const ready = spare; spare = undefined; return ready; }
+  let base = built.get(bounce);
+  if (!base) { const world = new RAPIER.World({ x: 0, y: -9.81 * M, z: 0 }); world.timestep = TICK; const hard = terrain(world, bounce); world.step(); built.set(bounce, base = { bytes: world.takeSnapshot(), hard }); world.free(); }
+  const world = RAPIER.World.restoreSnapshot(base.bytes); world.timestep = TICK; return { world, hard: base.hard, bounce };
+}
+let spare: ReturnType<typeof street> | undefined;
+/** Deixa pronta a cópia do próximo teco enquanto a cena está parada: na hora de soltar não há nada a montar. */
+export function prepare() { spare ??= street(); }
 /** Pontos espalhados por igual na esfera unitária (espiral de Fibonacci). */
 const BALL = Array.from({ length: 40 }, (_, i) => { const y = 1 - (i + .5) / 20, r = Math.sqrt(1 - y * y), a = i * 2.399963; return [Math.cos(a) * r, y, Math.sin(a) * r] as const; });
 /** Rotação na ordem XYZ, a mesma do Three.js. */
@@ -89,8 +105,7 @@ export class Round {
 
   constructor(start: Vec, shooterRadius: number, targets: Target[], ring: Ring, tuning = TUNING) {
     this.start = start; this.radii = [shooterRadius, ...targets.map(t => t.radius)]; this.ring = ring; this.tuning = tuning;
-    this.world = new RAPIER.World({ x: 0, y: -9.81 * M, z: 0 }); this.world.timestep = TICK;
-    this.hard = terrain(this.world, tuning.curb);
+    ({ world: this.world, hard: this.hard } = street(tuning.curb));
     const make = (p: Vec, r: number, mass: number) => {
       const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x / CM, p.y / CM, p.z / CM).setCcdEnabled(true));
       const c = this.world.createCollider(RAPIER.ColliderDesc.ball(r / CM).setMass(mass).setFriction(.3).setRestitution(.86).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
@@ -110,16 +125,15 @@ export class Round {
   speed(i: number) { const b = this.bodies[i]; if (!b.isEnabled()) return 0; const v = b.linvel(); return Math.hypot(v.x, v.z) / M; }
   get remaining() { return this.out.slice(1).filter(o => !o).length; }
 
-  /** angle: 0 = -z, positivo para a direita. low: se maior que zero, com a mão no chão, o teco sai rasteiro e toca a terra a essa distância (cm). */
-  fire(from: Vec, angle: number, power: number, low = 0) {
+  /** angle: 0 = -z, positivo para a direita. standing: jogado de pé, a força é a distância da queda. */
+  fire(from: Vec, angle: number, power: number, standing = false) {
     if (this.running) return false;
-    const { slow, fast } = this.tuning, v = (slow + (fast - slow) * Math.max(0, Math.min(1, power))) * M, b = this.bodies[0], r = this.radii[0] / CM;
+    const { slow, fast } = this.tuning, k = Math.max(0, Math.min(1, power)), reach = (STAND.near + (STAND.far - STAND.near) * k) / 100, flight = STAND.time + STAND.longer * reach, v = (standing ? reach / flight : slow + (fast - slow) * k) * M, b = this.bodies[0], r = this.radii[0] / CM;
     b.setEnabled(true); b.setTranslation({ x: from.x / CM, y: from.y / CM, z: from.z / CM }, true); b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
     // Com a mão elevada o teco sai inclinado para baixo, para tocar o chão à mesma distância de um teco rasteiro.
-    // Só há teco rasteiro com a mão no chão: do meio-fio ele bateria forte na terra e quicaria por cima das bolinhas.
-    const usual = (GRIP - this.radii[0]) / 100, drop = (from.y - height(from.x, from.z) - this.radii[0]) / 100, time = low / 100 / v * M, dip = low && drop - usual < .01 ? Math.max(.12, drop / time - 9.81 * time / 2) : .12 + Math.max(0, drop - usual) / Math.sqrt(2 * usual / 9.81);
+    const usual = (GRIP - this.radii[0]) / 100, drop = (from.y - height(from.x, from.z) - this.radii[0]) / 100, dip = standing ? drop / flight - 9.81 * flight / 2 : .12 + Math.max(0, drop - usual) / Math.sqrt(2 * usual / 9.81);
     b.setLinvel({ x: Math.sin(angle) * v, y: -dip * M, z: -Math.cos(angle) * v }, true);
-    b.setAngvel({ x: -Math.cos(angle) * v / r * .8, y: 0, z: -Math.sin(angle) * v / r * .8 }, true);
+    const spin = standing ? .15 : .8; b.setAngvel({ x: -Math.cos(angle) * v / r * spin, y: 0, z: -Math.sin(angle) * v / r * spin }, true);
     this.count = 0; this.touched.clear(); this.running = true; this.ticks = 0; this.quiet.fill(0); return true;
   }
   step() {
@@ -142,7 +156,7 @@ export class Round {
     });
     this.queue.drainCollisionEvents((a, b, started) => {
       const i = this.handles.get(a), j = this.handles.get(b); if (!started) return;
-      if (i === undefined || j === undefined) { const k = i ?? j, speed = k === undefined ? 0 : this.speeds[k]; if (speed > .25 && this.hard.has(i === undefined ? a : b)) this.hits.push({ type: 'stone', speed }); return; }
+      if (i === undefined || j === undefined) { const k = i ?? j, speed = k === undefined ? 0 : this.speeds[k]; if (speed > .25 && this.hard.has(i === undefined ? a : b)) this.hits.push({ type: 'stone', speed }); else if (speed > 2 && this.ticks > 60) this.hits.push({ type: 'dirt', speed }); return; }
       if (!i || !j) this.touched.add(i + j);
       const speed = Math.max(this.speeds[i], this.speeds[j]); if (speed > .04) this.hits.push({ type: 'glass', speed });
     });

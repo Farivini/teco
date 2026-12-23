@@ -241,7 +241,10 @@ export class StreetHand {
     this.thumb.position.copy(thumbPivot); this.index.position.copy(indexPivot); base.add(this.thumb, this.index);
     this.skin = new THREE.SkinnedMesh(built.geometry, skin);
     this.skin.add(base); this.skin.bind(new THREE.Skeleton([base, this.thumb, this.index]));
-    this.skin.castShadow = this.skin.receiveShadow = true; this.skin.frustumCulled = false; this.root.add(this.skin);
+    this.skin.receiveShadow = true; this.skin.frustumCulled = false; this.root.add(this.skin);
+    // Quem faz a sombra é uma cópia com poucos triângulos, que não aparece na imagem: a sombra é refeita a cada quadro.
+    const rough = polygonize(built.groups, .34).geometry; weights(rough, built.groups);
+    const caster = new THREE.SkinnedMesh(rough, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); caster.bind(this.skin.skeleton, this.skin.bindMatrix); caster.castShadow = true; caster.frustumCulled = false; this.root.add(caster);
     for (const n of built.nails) {
       const mesh = new THREE.SkinnedMesh(n.geometry, nail);
       mesh.bind(this.skin.skeleton, this.skin.bindMatrix); mesh.receiveShadow = true; mesh.frustumCulled = false; this.root.add(mesh); this.nails.push(mesh);

@@ -2,17 +2,16 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { bakeAll } from './bake.ts';
 import { environment, shared, SUN, useBaked } from './light.ts';
-import { createGround, RING } from './ground.ts';
+import { createGround } from './ground.ts';
 import { createMarble, type Glass } from './marble.ts';
 import { ARM_AXIS, gripCenter, shooterRadius, StreetHand, WRIST_AT } from './hand.ts';
-import { height, room } from './field.ts';
+import { height, RING, TOWN } from './field.ts';
 import { BAG, Match, type Outcome } from './match.ts';
 import { nailMaterial, skinMaterial } from './skin.ts';
 import { createScenery } from './scenery.ts';
-import { GRIP, SHOOTER_RADIUS, TICK, type Round } from './round.ts';
-import { CALM, FULL, sway } from './nerve.ts';
+import { GRIP, SHOOTER_RADIUS, STAND, prepare, TICK, type Round } from './round.ts';
+import { calm, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
-import { EYE, PITCH, REF_FOV } from './view.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('view'), loading = $('loading'), query = new URLSearchParams(location.search);
@@ -31,6 +30,14 @@ const LOOKS: Glass[] = [
   { tint: 0x8a3fc4, ribbon: 0xf7e3ff, clear: .80, tilt: .60, wave: .30, glow: .85 },
 ];
 const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => setTimeout(r, 0)));
+/**
+ * Olho de quem joga, medido a partir da burquinha na mão. Sem desvio lateral: olho, burquinha e alvo ficam no mesmo plano,
+ * então a própria burquinha é a mira. Campo de visão vertical em graus, com o celular em pé e deitado, e ao armar o teco.
+ */
+const LOW = { eye: 28, back: 34, pitch: .34 }, HIGH = { eye: 128 - STAND.hand, back: 34, pitch: .645 }, FOV = { portrait: 60, landscape: 47, focus: .8 };
+/** Gesto, em pixels: puxão mínimo (menos que isso desiste) e ganhos de giro em rad/px, livre e com o teco armado. */
+const PULL = { least: 24, slack: 12, shortest: 90 }, TURN = .0035, FINE = .0009;
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (t: number) => t * t * (3 - 2 * t);
 
 async function run() {
@@ -40,9 +47,9 @@ async function run() {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .84;
   const baked = bakeAll(renderer, coarse ? 1024 : 2048); useBaked(baked);
-  const scene = new THREE.Scene(); scene.environment = environment(renderer); scene.environmentIntensity = .55; scene.fog = new THREE.FogExp2('#e2b98a', .0003);
-  const sun = new THREE.DirectionalLight('#ffc894', 3.25), reach = 34; sun.castShadow = true;
-  Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 220 });
+  const scene = new THREE.Scene(); scene.environment = environment(renderer); scene.environmentIntensity = .55; scene.fog = new THREE.FogExp2('#e2b98a', .0003 / TOWN);
+  const sun = new THREE.DirectionalLight('#ffc894', 3.25), shade = 34; sun.castShadow = true;
+  Object.assign(sun.shadow.camera, { left: -shade, right: shade, top: shade, bottom: -shade, near: 1, far: 220 });
   sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048); sun.shadow.normalBias = .06; sun.shadow.bias = -.0004; sun.shadow.radius = 3; scene.add(sun, sun.target, new THREE.HemisphereLight('#ffe6c8', '#8a5636', .16));
   await nextFrame();
   scene.add(createGround(baked), createScenery(coarse));
@@ -53,17 +60,24 @@ async function run() {
   const rig = new THREE.Group(), wrist = new THREE.Group(); hand.root.position.set(-gripCenter.x, 0, -gripCenter.z); wrist.add(hand.root); rig.add(wrist); scene.add(rig);
   /** Uma malha por jogadeira e depois uma por burquinha, na mesma numeração de `Match.ids`. */
   const balls = [...PLAYERS, ...Array.from({ length: BAG * PLAYERS.length }, (_, i) => LOOKS[(i + 3 * Math.floor(i / BAG)) % LOOKS.length])].map(createMarble); balls.forEach(m => scene.add(m.mesh));
-  const dots = Array.from({ length: 6 }, (_, i) => { const m = new THREE.Mesh(new THREE.CircleGeometry(.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3cf', transparent: true, opacity: i ? .96 : .6, toneMapped: false, fog: false, depthWrite: false })); scene.add(m); return m; });
+  const dots = Array.from({ length: 4 }, (_, i) => { const m = new THREE.Mesh(new THREE.CircleGeometry(.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3cf', transparent: true, opacity: i ? .96 : .6, toneMapped: false, fog: false, depthWrite: false })); scene.add(m); return m; });
   await RAPIER.init();
+  // Um teco de ensaio: o navegador compila a física agora, e não quando o jogador solta o primeiro
+  { const m = new Match(1, 3, RING), r = m.fire(0, .6); for (let i = 0; i < 240 && r.running; i++) r.step(); r.free(); prepare(); }
 
-  const camera = new THREE.PerspectiveCamera(REF_FOV, 1, 1, 9000);
+  const camera = new THREE.PerspectiveCamera(FOV.landscape, 1, 2, 60000);
   /** aim…flick: na mão; fly: rolando; rest: parou; result: mostra o que aconteceu; pass: passa o celular; return: a mão volta. */
   type Phase = 'menu' | 'pass' | 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'result' | 'return' | 'end';
   let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9), match = new Match(seed, 3, RING), round: Round | undefined, last: Outcome | undefined;
   let phase: Phase = 'menu', resume: Phase | null = null, origin = { x: 0, y: 0, z: 0 };
   /** `angle` é onde o jogador mira; `shake` é o tremor somado agora. O teco sai na soma dos dois. */
   let shake = 0, firm = false, gentle = 1;
-  let angle = 0, yaw = 0, base = 0, press = 0, pressAngle = 0, downX = 0, power = 0, since = 0, before = 0, acc = 0, pointer: number | null = null, dirty = true, shadows = true, clearAt = 0, ratio = 1;
+  /** Postura escolhida por cada um, e a transição entre elas: 0 agachado, 1 de pé. */
+  const standing = PLAYERS.map(() => false); let tall = 0, tilt = 0, focus = 0, swing: { from: number; to: number; at: number } | null = null;
+  /** Dedo na tela: girando o corpo ou puxando a mão. `trail` guarda o gesto recente, porque o dedo escorrega ao sair. */
+  let mode: 'look' | 'pull' = 'look', trail: { t: number; power: number; angle: number }[] = [], reach = 150;
+  let help = false; try { help = localStorage.getItem('teco.ajuda') === '1'; } catch { /* sem armazenamento */ }
+  let angle = 0, press = 0, pressAngle = 0, downX = 0, downY = 0, power = 0, since = 0, before = 0, acc = 0, pointer: number | null = null, dirty = true, shadows = true, clearAt = 0, ratio = 1;
   const follow = new THREE.Vector3(), message = (text: string, ms = 1000) => { $('message').textContent = text; clearAt = performance.now() + ms; };
   const plural = (n: number) => `${n} ${n === 1 ? 'burquinha' : 'burquinhas'}`;
   const show = (id: 'menu' | 'pass' | 'end' | null) => { for (const c of ['menu', 'pass', 'end']) $(c).hidden = c !== id; };
@@ -73,18 +87,23 @@ async function run() {
     $('name').textContent = NAMES[match.who]; $('turn').dataset.player = String(match.who); $('t0').textContent = String(match.total(0)); $('t1').textContent = String(match.total(1));
     match.focus.forEach((v, p) => { const bar = $(`f${p}`); bar.setAttribute('aria-label', `Mão Firme: ${v} de ${FULL}`); [...bar.children].forEach((d, i) => d.classList.toggle('on', i < v)); });
     const offer = match.canFirm && (phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'return'); if (!offer && phase !== 'fly') firm = false; $('firm').hidden = !offer; $('firm').setAttribute('aria-pressed', String(firm)); $('force').classList.toggle('firm', firm);
-    document.body.classList.toggle('idle', !playing); $('hint').style.opacity = phase === 'aim' && match.log.length < 2 ? '1' : '0';
+    document.body.classList.toggle('idle', !playing); const ready = phase === 'aim'; document.body.classList.toggle('ready', ready); document.body.classList.toggle('pulling', phase === 'charge'); coach();
+    $('low').setAttribute('aria-pressed', String(!standing[match.who])); $('high').setAttribute('aria-pressed', String(standing[match.who]));
     Object.assign(loading.dataset, { phase, who: String(match.who), stage: match.phase, shots: String(match.log.length), ring: String(match.inRing.length), totals: `${match.total(0)}-${match.total(1)}`, last: last?.kind ?? '' });
   }
   function gauge() { $('power').style.transform = `scaleX(${power})`; $('power').parentElement!.setAttribute('aria-valuenow', String(Math.round(power * 100))); }
-  const limit = (v: number) => clamp(v, base - .95, base + .95);
-  /** Coloca a mão e a câmera atrás da jogadeira da vez, voltadas para o meio do círculo. */
-  function turn() {
-    const s = match.spot(), toRing = Math.atan2(RING.x - s.x, s.z - RING.z), line = !match.rest[match.who];
-    base = line ? 0 : toRing; yaw = base; angle = toRing; power = 0; shake = 0; firm = false; pointer = null; shadows = true; follow.z = 0; gauge(); raise();
+  /** Texto de ajuda: o gesto nas primeiras jogadas, e como desistir enquanto a mão está presa. */
+  function coach() {
+    const text = phase === 'charge' ? (power ? '' : 'Puxe para trás · solte aqui para desistir') : phase === 'aim' && match.log.length < 4 ? 'Arraste para virar · pegue na mão e puxe' : '';
+    if ($('hint').textContent !== text) $('hint').textContent = text;
   }
-  /** O punho sobe quando há meio-fio ou outra bolinha embaixo dele; depende da direção da mira. */
-  function raise() { const f = match.from(angle + shake); origin.x = f.x; origin.z = f.z; origin.y = f.y - GRIP; }
+  const facing = (p: { x: number; z: number }) => { const s = match.spot(); return Math.atan2(p.x - s.x, s.z - p.z); };
+  /** Coloca a mão e a câmera atrás da jogadeira da vez, voltadas para o meio do círculo. */
+  function turn() { angle = facing(RING); power = 0; shake = 0; tilt = 0; focus = 0; swing = null; firm = false; pointer = null; tall = +standing[match.who]; shadows = true; follow.z = 0; gauge(); raise(); adapt(); }
+  /** O punho sobe quando há meio-fio, lombada ou outra bolinha embaixo dele; depende da direção da mira. */
+  function raise() { const a = match.from(angle + shake), b = tall ? match.from(angle + shake, true) : a; origin.x = a.x; origin.z = a.z; origin.y = mix(a.y, b.y, ease(tall)) - GRIP; }
+  function turnTo(to: number) { if (phase !== 'aim') return; swing = { from: angle, to: angle + wrap(to - angle), at: performance.now() }; dirty = true; }
+  function stance(up: boolean) { if (phase !== 'aim' || standing[match.who] === up) return; standing[match.who] = up; hud(); }
   function start(stake: number) {
     // Nas duas primeiras partidas do aparelho a mão treme pela metade; o cartão avisa.
     let played = 9; try { played = Number(localStorage.getItem('teco.partidas') ?? 0); localStorage.setItem('teco.partidas', String(played + 1)); } catch { /* sem armazenamento */ }
@@ -123,18 +142,50 @@ async function run() {
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt((coarse ? 1.5e6 : 3.2e6) / (w * h))) * ratio); renderer.setSize(w, h, false); camera.aspect = w / h; dirty = true;
   }
-  function aimBy(e: PointerEvent) { const dx = (e.clientX - downX) / Math.min(innerWidth, 900); angle = limit(pressAngle + dx * (.55 + Math.abs(dx) * 1.3)); raise(); }
-  const charged = (now: number) => clamp((now - press) / 1100);
-  function begin() { sound.wake(); phase = 'charge'; press = performance.now(); pressAngle = angle; power = 0; hud(); }
-  function tremor(now: number) { shake = firm ? 0 : sway(power, (now - press) / 1000, gentle); raise(); }
-  function shoot() { power = Math.max(.05, charged(performance.now())); tremor(performance.now()); phase = 'flick'; since = performance.now(); gauge(); hud(); }
-  canvas.addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; pointer = e.pointerId; canvas.setPointerCapture(pointer); downX = e.clientX; begin(); });
-  canvas.addEventListener('pointermove', e => { if (pointer === e.pointerId && phase === 'charge') { aimBy(e); dirty = true; } });
-  canvas.addEventListener('pointerup', e => { if (pointer !== e.pointerId) return; pointer = null; if (phase === 'charge') { aimBy(e); shoot(); } });
-  const cancel = () => { pointer = null; if (phase === 'charge') { phase = 'aim'; angle = pressAngle; shake = 0; raise(); power = 0; gauge(); hud(); shadows = true; } };
+  /** A mão na tela, da burquinha ao punho: é aqui que se pega. */
+  const grip = { ax: 0, ay: 0, bx: 0, by: 0, r: 0 }, spot3 = new THREE.Vector3();
+  function locate() {
+    const w = canvas.clientWidth, h = canvas.clientHeight, on = (x: number, y: number, z: number) => { spot3.set(x, y, z).applyAxisAngle(up, -angle).add(rig.position).project(camera); return [(spot3.x + 1) / 2 * w, (1 - spot3.y) / 2 * h]; };
+    [grip.ax, grip.ay] = on(0, GRIP, 0); [grip.bx, grip.by] = on(5, 3, 8); const [ex, ey] = on(5.5, GRIP, 0); grip.r = Math.max(48, Math.hypot(ex - grip.ax, ey - grip.ay));
+  }
+  function onHand(x: number, y: number) { locate(); const dx = grip.bx - grip.ax, dy = grip.by - grip.ay, t = clamp(((x - grip.ax) * dx + (y - grip.ay) * dy) / (dx * dx + dy * dy || 1)); return Math.hypot(x - grip.ax - dx * t, y - grip.ay - dy * t) < grip.r; }
+  function grab(x: number, y: number) {
+    sound.wake(); const h = canvas.clientHeight; downX = x; downY = y; reach = Math.max(PULL.shortest, Math.min(h * (h > canvas.clientWidth ? .18 : .28), h - y - 14));
+    mode = 'pull'; phase = 'charge'; press = performance.now(); swing = null; pressAngle = angle; power = 0; trail = []; hud();
+  }
+  function pull(e: PointerEvent) {
+    const dx = e.clientX - downX, dy = e.clientY - downY, least = PULL.least + (power ? -4 : 4);
+    power = dy < least ? 0 : .1 + .9 * clamp((dy - PULL.least) / (reach - PULL.least)); angle = pressAngle - Math.sign(dx) * Math.max(0, Math.abs(dx) - PULL.slack) * FINE;
+    trail.push({ t: e.timeStamp, power, angle }); if (trail.length > 40) trail.shift(); coach(); raise(); gauge(); dirty = true;
+  }
+  /** Soltou: vale o que o dedo marcava 70 ms antes. Sem puxão, não há teco. */
+  function release(at: number) { const held = trail.filter(s => s.t <= at - 70).at(-1); if (power && held?.power) { power = held.power; angle = held.angle; } if (power) shoot(); else cancel(); }
+  function tremor(now: number) { shake = firm ? 0 : sway(power, (now - press) / 1000, gentle, standing[match.who]); raise(); }
+  function shoot() { tremor(performance.now()); phase = 'flick'; since = performance.now(); gauge(); hud(); }
+  const cancel = () => { pointer = null; if (phase === 'charge') { phase = 'aim'; shake = 0; raise(); power = 0; gauge(); hud(); shadows = true; } };
+  canvas.addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; pointer = e.pointerId; canvas.setPointerCapture(pointer); if (onHand(e.clientX, e.clientY)) grab(e.clientX, e.clientY); else { mode = 'look'; swing = null; downX = e.clientX; downY = e.clientY; } });
+  $('grip').addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; e.preventDefault(); pointer = e.pointerId; canvas.setPointerCapture(pointer); grab(e.clientX, e.clientY); });
+  canvas.addEventListener('pointermove', e => {
+    if (pointer !== e.pointerId) return; if (phase === 'charge') return pull(e); if (phase !== 'aim' || mode !== 'look') return;
+    angle += (e.clientX - downX) * -TURN; tilt = clamp(tilt + (e.clientY - downY) * TURN * .6, -.5, .55); downX = e.clientX; downY = e.clientY; raise(); dirty = shadows = true;
+  });
+  canvas.addEventListener('pointerup', e => { if (pointer !== e.pointerId) return; pointer = null; if (phase === 'charge') { pull(e); release(e.timeStamp); } });
+  canvas.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); });
   canvas.addEventListener('pointercancel', cancel); canvas.addEventListener('lostpointercapture', e => { if (pointer === e.pointerId) cancel(); }); addEventListener('blur', cancel);
-  addEventListener('keydown', e => { if (e.target instanceof HTMLButtonElement) return; if (e.key === ' ' && !e.repeat && phase === 'aim') { e.preventDefault(); begin(); } if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (phase === 'aim' || phase === 'charge')) { angle = limit(angle + (e.key === 'ArrowLeft' ? -.02 : .02)); raise(); dirty = true; } });
-  addEventListener('keyup', e => { if (e.key === ' ' && phase === 'charge' && pointer === null) { e.preventDefault(); shoot(); } });
+  // Teclado: setas viram e dão força, espaço solta, Esc desiste, C muda a postura, Q alterna rival e círculo
+  addEventListener('keydown', e => {
+    if (pointer !== null || phase !== 'aim' && phase !== 'charge') return; const rival = match.rest[1 - match.who];
+    if (e.key === 'Escape') cancel();
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { swing = null; angle += (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey || phase === 'charge' ? .004 : .03); raise(); dirty = shadows = true; }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (phase === 'aim') { if (e.key === 'ArrowDown') return; grab(0, 0); } power = clamp(power + (e.key === 'ArrowUp' ? .05 : -.05)); if (power < .05) cancel(); coach(); gauge(); dirty = true; }
+    else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); if (!e.repeat && phase === 'charge' && power) shoot(); }
+    else if (e.key === 'c' || e.key === 'C') stance(!standing[match.who]);
+    else if ((e.key === 'q' || e.key === 'Q') && rival) turnTo(Math.abs(wrap(facing(rival) - angle)) < .1 ? facing(RING) : facing(rival));
+  });
+  $('low').onclick = () => stance(false); $('high').onclick = () => stance(true);
+  $('toRival').onclick = () => { const r = match.rest[1 - match.who]; if (r) turnTo(facing(r)); }; $('toRing').onclick = () => turnTo(facing(RING));
+  const assist = () => $('help').setAttribute('aria-pressed', String(help)); assist();
+  $('help').onclick = () => { help = !help; assist(); try { localStorage.setItem('teco.ajuda', help ? '1' : '0'); } catch { /* sem armazenamento */ } };
   $('firm').onclick = () => { if (!match.canFirm || phase !== 'aim') return; firm = !firm; $('firm').blur(); hud(); };
   $('reset').onclick = menu; $('sound').onclick = () => $('sound').setAttribute('aria-pressed', String(sound.toggle()));
   document.querySelectorAll<HTMLButtonElement>('[data-stake]').forEach(b => b.onclick = () => start(Number(b.dataset.stake)));
@@ -146,18 +197,24 @@ async function run() {
   /** Giro de cada bolinha quando o teco começou: a simulação parte sempre do zero. */
   const spin = balls.map(() => new THREE.Quaternion());
   function update(now: number, dt: number) {
-    if (phase === 'charge') { power = charged(now); tremor(now); gauge(); dirty = shadows = true; }
+    if (phase === 'aim' || phase === 'charge') {
+      const want = +standing[match.who]; if (tall !== want) { tall = clamp(tall + Math.sign(want - tall) * dt / .3); raise(); dirty = shadows = true; }
+      if (swing) { const t = clamp((now - swing.at) / 350); angle = mix(swing.from, swing.to, ease(t)); if (t === 1) { angle = wrap(angle); swing = null; } raise(); dirty = shadows = true; }
+    }
+    if (phase === 'charge') { tremor(now); if (tilt) tilt *= Math.exp(-dt * 12); dirty = shadows = true; }
     else if (phase === 'flick') {
       dirty = shadows = true;
-      if (now - since > 55) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
+      if (now - since > 55) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who]); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'fly' && round) {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
-      for (const h of round.hits.splice(0)) if (h.type === 'glass') sound.glass(h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (match.ids[h.id] >= PLAYERS.length) sound.goal(h.count);
+      let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve
+      for (const h of round.hits.splice(0)) if (h.type === 'glass') loud = Math.max(loud, h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (h.type === 'dirt') sound.dirt(h.speed); else if (h.type === 'goal' && match.ids[h.id] >= PLAYERS.length) sound.goal(h.count);
+      if (loud) sound.glass(loud);
       sound.rolling(round.running ? round.speed(0) : 0);
       if (!round.running && now - since > 700) { phase = 'rest'; since = now; power = 0; gauge(); hud(); }
     } else if (phase === 'rest' && now - since > 350) {
       // A contagem do Round inclui a jogadeira rival; quem decide o que vale é a partida.
-      last = match.settle(); round = undefined; phase = 'result'; since = now; shadows = true; report(last); hud();
+      last = match.settle(); round = undefined; prepare(); phase = 'result'; since = now; shadows = true; report(last); hud();
     } else if (phase === 'result' && now - since > (last!.kind === 'again' ? 900 : 1500)) { advance(last!); dirty = true; }
     else if (phase === 'return') { dirty = shadows = true; if (now - since > 620) { phase = 'aim'; hud(); } }
     if (clearAt && now > clearAt) { $('message').textContent = ''; clearAt = 0; }
@@ -167,14 +224,15 @@ async function run() {
   function place(now: number, dt: number) {
     const aiming = phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'menu', portrait = camera.aspect < .85;
     if (aiming || phase === 'return') shooter = match.who;
-    if (aiming) { const want = angle - clamp(angle - base, -.14, .14), k = 1 - Math.exp(-dt * 12); if (Math.abs(want - yaw) > .0004) { yaw += (want - yaw) * k; dirty = shadows = true; } }
     // 0 = mirando, 1 = acompanhando a burquinha
     const travel = aiming ? 0 : phase === 'return' ? 1 - ease(clamp((now - since) / 620)) : phase === 'fly' ? ease(clamp((now - since) / 620)) : 1;
     const away = phase === 'fly' ? ease(clamp((now - since - 150) / 330)) : travel;
-    rig.position.set(origin.x, origin.y, origin.z); rig.rotation.y = -yaw; wrist.rotation.y = -(angle - yaw) * .55 - shake;
+    rig.position.set(origin.x, origin.y, origin.z); rig.rotation.y = -angle; wrist.rotation.y = -shake;
     const snap = phase === 'fly' ? Math.min(1, (now - since) / 45) * (1 - ease(clamp((now - since - 120) / 300))) : 0, squeeze = phase === 'charge' ? power : phase === 'flick' ? power * (1 - clamp((now - since) / 55)) : 0;
-    hand.pose(squeeze, snap); const nervous = firm ? 0 : clamp((squeeze - CALM) / (1 - CALM)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
-    wrist.position.set(9 * away + tremble, -4.5 * away, 20 * away + .55 * squeeze); hand.root.visible = away < .995; if (phase === 'fly' && now - since < 700) shadows = true;
+    hand.pose(squeeze, snap); const edge = calm(standing[shooter]), nervous = firm ? 0 : clamp((squeeze - edge) / (1 - edge)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
+    // A mira treme na mão, não na câmera: a burquinha desliza de lado e continua alinhada, a partir do olho, com o rumo do teco.
+    const view = { eye: mix(LOW.eye, HIGH.eye, ease(tall)), back: mix(LOW.back, HIGH.back, ease(tall)), pitch: mix(LOW.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = 1.7 * squeeze;
+    wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995; if (phase === 'fly' && now - since < 700) shadows = true;
 
     // Bolinhas: da simulação enquanto há um teco em curso, da partida no resto do tempo
     balls.forEach(m => m.mesh.visible = false);
@@ -189,40 +247,55 @@ async function run() {
       const ground = (id: number, x: number, z: number, r: number) => { const { mesh } = balls[id]; mesh.visible = true; mesh.position.set(x, height(x, z) + r, z); mesh.scale.setScalar(r); };
       for (const m of match.inRing) ground(PLAYERS.length + m.id, m.x, m.z, m.radius);
       const held = aiming || phase === 'return'; match.rest.forEach((s, p) => { if (s && !(held && p === match.who)) ground(p, s.x, s.z, SHOOTER_RADIUS); });
-      if (held) { const { mesh } = balls[match.who]; mesh.visible = true; mesh.position.copy(offset.set(tremble, gripCenter.y, .55 * squeeze)).applyAxisAngle(up, -yaw).add(rig.position); mesh.scale.setScalar(shooterRadius * (phase === 'return' ? Math.max(.001, 1 - travel) : 1)); mesh.quaternion.copy(turned.setFromAxisAngle(up, -yaw)); }
+      if (held) { const { mesh } = balls[match.who]; mesh.visible = true; mesh.position.copy(offset.set(tremble + slide, gripCenter.y, drawn)).applyAxisAngle(up, -angle).add(rig.position); mesh.scale.setScalar(shooterRadius * (phase === 'return' ? Math.max(.001, 1 - travel) : 1)); mesh.quaternion.copy(turned.setFromAxisAngle(up, -angle)); }
     }
     let used = 0; for (const { mesh, glow } of balls) if (mesh.visible) { const p = mesh.position; shared.marbles.value[used].set(p.x, p.y, p.z, mesh.scale.x); shared.glass.value[used++].copy(glow); } shared.marbleCount.value = used;
 
-    // Linha de mira: pontos no chão até perto da primeira bolinha
-    const guide = phase === 'aim' || phase === 'charge', sin = Math.sin(angle + shake), cos = Math.cos(angle + shake); let hit = 34;
-    if (guide) for (const o of match.others()) { const dx = o.x - origin.x, dz = origin.z - o.z, along = dx * sin + dz * cos, side = Math.abs(dx * cos - dz * sin); if (side < o.radius + SHOOTER_RADIUS && along > 0) hit = Math.min(hit, along - o.radius); }
-    dots.forEach((d, i) => { const t = 3.4 + Math.max(1, hit - 5.2) * (i + .3) / dots.length, x = origin.x + sin * t, z = origin.z - cos * t; d.visible = guide && room(x, z) > .6; d.position.set(x, height(x, z) + .14, z); d.scale.setScalar(.62 + .55 * Math.min(1, i / 3)); });
-    // Câmera
-    camera.fov = portrait ? 74 : REF_FOV; camera.updateProjectionMatrix();
-    camPos.set(-gripCenter.x, EYE, -gripCenter.z); if (portrait) camPos.add(offset.set(-1.2, 9, 12)); else if (camera.aspect < 1.4) camPos.add(offset.set(-.8, 3.5, 5));
-    const s = balls[shooter].mesh.position, chase = phase === 'fly' || phase === 'rest', d = chase ? clamp((s.x - origin.x) * Math.sin(yaw) + (origin.z - s.z) * Math.cos(yaw), 0, 60) : phase === 'result' || phase === 'end' ? follow.z : 0;
-    follow.z += (d - follow.z) * (1 - Math.exp(-dt * 4)); if (aiming) follow.z = 0; if (Math.abs(d - follow.z) > .05) dirty = true;
-    camPos.y += 9 * travel; camPos.z -= follow.z * .30 * travel;
-    const pitch = (portrait ? PITCH + .035 : PITCH) + .06 * travel;
-    camPos.applyAxisAngle(up, -yaw).add(rig.position); camTo.set(0, -Math.sin(pitch), -Math.cos(pitch)).applyAxisAngle(up, (portrait ? .03 : 0) - yaw); camera.position.copy(camPos); camera.lookAt(camTo.add(camPos));
+    // Ajuda de mira, desligada por padrão: risco curto à frente da mão e, de pé, onde a burquinha vai cair
+    const guide = help && (phase === 'aim' || phase === 'charge'), sin = Math.sin(angle + shake), cos = Math.cos(angle + shake), up2 = standing[match.who];
+    dots.forEach((d, i) => { const fall = i === 3, t = fall ? STAND.near + (STAND.far - STAND.near) * power : 6 + i * 5, x = origin.x + sin * t, z = origin.z - cos * t; d.visible = guide && (fall ? up2 && power > 0 : !up2); if (d.visible) { d.position.set(x, height(x, z) + .16, z); d.scale.setScalar(fall ? 2.6 : .8); } });
+    // Câmera: olho atrás da mão; em voo, acompanha a burquinha de perto
+    const want = phase === 'charge' && power ? 1 : 0; if (Math.abs(want - focus) > .002) { focus += (want - focus) * (1 - Math.exp(-dt * 9)); dirty = true; } else focus = want;
+    camera.fov = (portrait ? FOV.portrait : FOV.landscape) * mix(1, FOV.focus, focus); camera.updateProjectionMatrix();
+    const s = balls[shooter].mesh.position, chase = phase === 'fly' || phase === 'rest', d = chase ? clamp((s.x - origin.x) * Math.sin(angle) + (origin.z - s.z) * Math.cos(angle), 0, 330) : phase === 'result' || phase === 'end' ? follow.z : 0;
+    follow.z += (d - follow.z) * (1 - Math.exp(-dt * 5)); if (aiming) follow.z = 0; if (Math.abs(d - follow.z) > .05) dirty = true;
+    const side = chase ? (s.x - origin.x) * Math.cos(angle) + (s.z - origin.z) * Math.sin(angle) : phase === 'result' || phase === 'end' ? follow.x / .6 : 0;
+    follow.x += (side * .6 - follow.x) * (1 - Math.exp(-dt * 4)); if (aiming) follow.x = 0;
+    const ahead = Math.max(follow.z * .3, follow.z - 38), pitch = mix(view.pitch + (portrait ? 0 : .02) + .05 * focus - tilt, .40, travel);
+    camPos.set(follow.x * travel, mix(view.eye, 44 - origin.y, travel), view.back - ahead * travel).applyAxisAngle(up, -angle).add(rig.position);
+    camTo.set(0, -Math.sin(pitch), -Math.cos(pitch)).applyAxisAngle(up, -angle); camera.position.copy(camPos); camera.lookAt(camTo.add(camPos));
+    camera.updateMatrixWorld(); // sem isto, a projeção abaixo usaria a câmera do quadro anterior
+    if (phase === 'aim') { compass(); locate(); }
     if (query.has('camera')) { const [x, y, z] = query.get('camera')!.split(',').map(Number); camera.position.set(x, y, z); camera.lookAt(0, 4, -22); }
     if (query.has('crop')) { const [x, y, w, h] = query.get('crop')!.split(',').map(Number); camera.setViewOffset(1672, 941, x, y, w, h); }
-    sun.target.position.set(origin.x + 2 * Math.sin(-yaw), 0, origin.z + 2 * Math.cos(yaw)); sun.position.copy(SUN).multiplyScalar(100).add(sun.target.position);
+    sun.target.position.set(origin.x + 2 * Math.sin(-angle), origin.y, origin.z + 2 * Math.cos(angle)); sun.position.copy(SUN).multiplyScalar(100).add(sun.target.position);
+  }
+  /** Setas na borda para o que ficou fora do quadro: a jogadeira rival e o círculo. */
+  function compass() {
+    const half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect), rival = match.rest[1 - match.who];
+    for (const [id, target] of [['toRival', rival], ['toRing', RING]] as const) { const d = target ? wrap(facing(target) - angle) : 0, side = !target || Math.abs(d) < half * .92 ? '' : d < 0 ? 'left' : 'right', e = $(id); if (e.dataset.side !== side) { e.dataset.side = side; e.hidden = !side; } }
+    $('toRival').dataset.player = String(1 - match.who);
   }
   let slow = 0, frames = 0;
+  /** Resolução conforme o ritmo do último teco. Só muda entre jogadas: realocar a imagem no meio do movimento dá engasgo. */
+  function adapt() { if (frames > 40 && (slow > 24 && ratio > .6 || slow < 17.5 && ratio < 1)) { ratio = clamp(ratio + (slow > 24 ? -.14 : .07), .6, 1); resize(); } frames = 0; }
   function frame(now: number) {
     const dt = Math.min(.08, (now - before) / 1000); before = now; update(now, dt); place(now, dt);
     if (dirty) {
       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
-      renderer.render(scene, camera); frames++;
-      // Resolução adaptativa enquanto há movimento contínuo
-      if (phase === 'charge' || phase === 'fly') { slow = slow * .92 + dt * 1000 * .08; if (frames > 45 && slow > 24 && ratio > .55) { ratio = Math.max(.55, ratio - .12); frames = 0; slow = 16; resize(); } }
-      const p = balls[shooter].mesh.position; Object.assign(loading.dataset, { ballX: p.x.toFixed(2), ballY: p.y.toFixed(2), ballZ: p.z.toFixed(2), angle: angle.toFixed(3), power: power.toFixed(2), triangles: String(renderer.info.render.triangles), calls: String(renderer.info.render.calls) });
+      renderer.render(scene, camera);
+      if ((phase === 'charge' || phase === 'fly') && dt < .06) { slow = frames++ ? slow * .94 + dt * 60 : dt * 1000; }
+      const p = balls[shooter].mesh.position; Object.assign(loading.dataset, { ballX: p.x.toFixed(2), ballY: p.y.toFixed(2), ballZ: p.z.toFixed(2), angle: angle.toFixed(3), power: power.toFixed(2), tall: tall.toFixed(2), grip: `${Math.round(grip.ax)},${Math.round(grip.ay)}`, triangles: String(renderer.info.render.triangles), calls: String(renderer.info.render.calls) });
     }
     requestAnimationFrame(frame);
   }
   if (query.has('debug')) Object.assign(window, { teco: { scene, renderer, camera, hand, sun, get match() { return match; }, turn: () => { turn(); show(null); resume = null; phase = 'aim'; hud(); } } });
-  turn(); show('menu'); hud(); resize(); before = performance.now(); place(before, 0); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
+  // Ainda sob a tela de abertura, um quadro com tudo à vista: nenhum material fica para compilar quando a pessoa virar
+  function warm() {
+    const kept: [THREE.Object3D, boolean, boolean][] = []; scene.traverse(o => { kept.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+    renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); for (const [o, visible, culled] of kept) { o.visible = visible; o.frustumCulled = culled; }
+  }
+  turn(); show('menu'); hud(); resize(); before = performance.now(); place(before, 0); warm(); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
   loading.dataset.result = 'ok'; requestAnimationFrame(frame);
 }
 run().catch(error => { loading.dataset.result = 'error'; loading.querySelector('span')!.textContent = 'Não foi possível abrir a cena 3D neste aparelho.'; console.error(error); });
