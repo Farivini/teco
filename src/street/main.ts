@@ -74,7 +74,7 @@ async function run() {
   let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9), match = new Match(seed, 3, RING), round: Round | undefined, last: Outcome | undefined;
   let phase: Phase = 'menu', resume: Phase | null = null, origin = { x: 0, y: 0, z: 0 };
   /** `angle` é onde o jogador mira; `shake` é o tremor somado agora. O teco sai na soma dos dois. */
-  let shake = 0, firm = false, gentle = 1;
+  let shake = 0, firm = false, gentle = 1; /** ver AID em match.ts; calculado durante o estalo do dedão */ let lean = 0;
   /** Postura escolhida por cada um, e a transição entre elas: 0 agachado, 1 de pé. */
   const standing = PLAYERS.map(() => false), held: Effect[] = PLAYERS.map(() => 'reto'); let tip = ''; let tall = 0, tilt = 0, focus = 0, swing: { from: number; to: number; at: number } | null = null;
   /** Dedo na tela: girando o corpo ou puxando a mão. `cock` é quanto o dedão está armado. */
@@ -180,7 +180,7 @@ async function run() {
     if (go) shoot(); else if (up) cancel(); else { coach(); raise(); gauge(); click(); } dirty = true;
   }
   function tremor(now: number) { shake = firm ? 0 : sway(power, (now - press) / 1000, gentle, standing[match.who]); raise(); }
-  function shoot() { tremor(performance.now()); snapping = finger?.pushing ? 16 : 55; phase = 'flick'; since = performance.now(); gauge(); hud(); }
+  function shoot() { since = performance.now(); tremor(since); lean = match.aid(angle + shake, power, firm, standing[match.who], held[match.who]); snapping = finger?.pushing ? 16 : 55; phase = 'flick'; gauge(); hud(); }
   const cancel = () => { pointer = null; if (phase === 'charge') { phase = 'aim'; shake = 0; raise(); power = 0; gauge(); hud(); shadows = true; } };
   canvas.addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; pointer = e.pointerId; canvas.setPointerCapture(pointer); if (onHand(e.clientX, e.clientY)) grab(e); else { mode = 'look'; swing = null; downX = e.clientX; downY = e.clientY; } });
   // Deitado a mão fica longe dos dedões: há uma pega de cada lado, para destros e canhotos.
@@ -227,7 +227,7 @@ async function run() {
     if (phase === 'charge') { tremor(now); if (tilt) tilt *= Math.exp(-dt * 12); dirty = shadows = true; }
     else if (phase === 'flick') {
       dirty = shadows = true;
-      if (now - since > snapping) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who]); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
+      if (now - since > snapping) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who], lean); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'fly' && round) {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
       let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve

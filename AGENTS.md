@@ -259,12 +259,12 @@ As etapas 4 e 5 estão na `main` em `21f0e36`, com autorização de Vinicius.
 
 **Não testado em celular físico.**
 
-### 2026-12-23 — Claude — etapa 7 (mão mais real, chão e virada no fim), em andamento
+### 2026-12-23 — Claude — etapa 7 (mão mais real, chão e virada no fim), pronta para avaliar
 A etapa 6 está na `main` em `ccc0ef8`: Vinicius testou no celular e autorizou.
 
 **Pedido por Vinicius:** render da mão mais perto do real, com uma imagem-alvo que ele mandou (não entra no repositório); de pé, os dedos estavam em posições erradas; revisar relevo e textura do chão; partida mais competitiva no fim, no espírito do "bug dos 90" do FIFA.
 
-**Decidido por Vinicius:** no fim, quem está perdendo ganha uma chance a mais, feita no código, sem ficar explícita na tela e nem sempre. Em andamento, com um agente.
+**Decidido por Vinicius:** no fim, quem está perdendo ganha uma chance a mais, feita no código, sem ficar explícita na tela e nem sempre.
 
 **Mão** (`hand.ts`, `sdf.ts`, `skin.ts`):
 - As três pegadas usam o mesmo esqueleto e as mesmas medidas. Antes o `reto` só fazia sentido visto de uma câmera: o nó do indicador ficava a 11,5 cm do punho e o do mínimo a 5 cm.
@@ -284,8 +284,21 @@ A etapa 6 está na `main` em `ccc0ef8`: Vinicius testou no celular e autorizou.
 - Salto alto ao pegar pedra de raspão continua raro, como antes.
 - Teste novo: Mão Firme com força total saindo dos quatro lados do meio-fio. Em 38 saídas livres, passa em média 95% do trajeto dentro do círculo na altura das bolinhas (comum, 67%; pior saída, 44%). O teste antigo só via três saídas.
 
+**Chance a mais no fim** (`AID` em `match.ts`, uma constante só; `on: false` desliga):
+- O jogo não tem texto sobre isso; não escrever também o contrário ("sem ajuda", "100% justo").
+- O fim começa quando restam até 3 burquinhas no círculo. Só quem está atrás nesse momento pode receber ajuda, e só enquanto continuar atrás. Quando a ajuda podia ir para os dois, quase não havia mais virada.
+- Em 70% dos tecos dele, se a mira passou a até 3° de um alvo e o teco daria errado, ela sai com um desvio de até 1° que daria certo, quando existe um entre os três testados. Erro feio continua erro. O teco de quem está na frente nunca muda.
+- O sorteio vem da semente e do número do teco. O desvio fica no `log` (`Shot.aid`): para refazer uma partida, usar `match.replay(shot)`.
+- A conta é feita ao soltar, durante o estalo do dedão, com no máximo 450 passos de simulação. Com 900 a virada ficou igual dentro da margem e a pior espera ia de 45 para 70 ms nesta máquina; num celular fraco poderia parecer uma travada e entregar a ajuda.
+- Medido com robôs e as pedras novas, aposta 3, margem de 95%: virada entre iguais de 33% para 42% (+8,9 ± 5,0, 90 partidas-base); robô bom (1,5°) contra fraco (3°), de 32% para 37% (+4,9 ± 6,5, 50). Duração igual dentro da margem. Há ajuda em 1 de cada 3 partidas.
+- Medido antes, com as pedras antigas: o robô bom seguiu com cerca de 70% das vitórias e segurar o jogo de propósito não compensou. Isso, e as apostas 4 e todas, não foram repetidos com as pedras novas.
+
+**`round.ts`:**
+- O muro invisível do meio-fio passou de 95 cm para 595 cm. Com força total, um ressalto podia jogar a jogadeira por cima e ela sumia (35 em 11 mil tecos); agora, nenhuma em 6 mil. O teste usa 24 dos tecos que escapavam.
+- `mapNewSoftBodies` do Rapier foi desligado: gastava cerca de um terço do tempo de cada teco e não muda o resultado (idêntico em 205 tecos).
+
 **Ainda fraco:** antebraço sem tendões; Volta e Curva parecidas; sol menos laranja que o da imagem-alvo; falta cascalho miúdo solto.
 
-**Validação:** 71 testes de física, regras, gesto e mão, e 13 de 13 no navegador, com mão, chão e pedras juntos. **Nada da etapa 7 foi testado em celular físico.**
+**Validação:** 78 testes de física, regras, gesto e mão, e 13 de 13 no navegador, com tudo junto. **Nada da etapa 7 foi testado em celular físico.**
 
 **Ideia para depois, a decidir com Vinicius:** gerar as mãos uma vez na construção do projeto, e não no aparelho.

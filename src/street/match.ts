@@ -1,5 +1,5 @@
 import { height, lift, LINE } from './field.ts';
-import { dice, drawSize, GRIP, Round, scatter, SHOOTER_RADIUS, STAND, TUNING, type Effect, type Ring, type Target, type Vec } from './round.ts';
+import { dice, drawSize, EFFECT, GRIP, Round, scatter, SHOOTER_RADIUS, STAND, TUNING, type Effect, type Ring, type Target, type Vec } from './round.ts';
 import { FIRM, FULL } from './nerve.ts';
 
 /**
@@ -8,7 +8,22 @@ import { FIRM, FULL } from './nerve.ts';
  */
 export const BAG = 7;
 export type Marble = { id: number; radius: number; x: number; z: number; place: 'ring' | 'bag'; /** de quem é agora, quando está no saquinho */ holder: number; /** ganha nesta partida */ won: boolean };
-export type Shot = { angle: number; power: number; /** Mão Firme */ firm?: true; /** jogado de pé */ up?: true; /** pegada com efeito */ grip?: Exclude<Effect, 'reto'> };
+/**
+ * Chance a mais de quem está perdendo no fim (pedido de Vinicius: no código, sem aparecer na tela e nem sempre).
+ *
+ * Quem: o fim começa na primeira vez que restam até `left` burquinhas no círculo. Quem está atrás nesse momento é o único que
+ * pode receber ajuda, e só enquanto continuar atrás. Empatado ou na frente, nada. É sempre a mesma pessoa de propósito: ajudar
+ * quem estivesse atrás a cada teco ajudava os dois por igual e quase não criava virada.
+ * Quando: em `chance` dos tecos dele, num sorteio feito com a semente da partida e o número do teco.
+ * Como: se o teco já ia passar a até `near` graus de um alvo e mesmo assim daria errado, a mira sai com um desvio de até `cap`
+ * graus que daria certo, se houver um entre os poucos que `aid` experimenta. Quem errou feio continua errando. Depois que a
+ * bolinha sai da mão a física é a de sempre, e o teco de quem está na frente nunca é alterado.
+ * Repetição: o desvio vai para o `log` (`Shot.aid`), e `replay` usa o valor gravado, mesmo que esta constante mude depois.
+ * O jogo não tem texto sobre isso. Medições em AGENTS.md; regras em checks/street-aid.test.ts. `on: false` desliga tudo.
+ */
+export const AID = { on: true, left: 3, chance: .7, near: 3, cap: 1, steps: 450 };
+const DEG = Math.PI / 180, round4 = (v: number) => Math.round(v * 1e4) / 1e4, round3 = (v: number) => Math.round(v * 1e3) / 1e3;
+export type Shot = { angle: number; power: number; /** Mão Firme */ firm?: true; /** jogado de pé */ up?: true; /** pegada com efeito */ grip?: Exclude<Effect, 'reto'>; /** desvio (rad) da chance a mais; ver AID */ aid?: number };
 export type Outcome = {
   kind: 'order' | 'again' | 'pass' | 'inside' | 'end'; who: number;
   taken: number; stolen: number; returned: number;
@@ -31,15 +46,17 @@ export class Match {
   readonly focus: number[];
   phase: 'order' | 'play' | 'end' = 'order'; who = 0;
   private firm = false;
+  /** O fim da partida já começou, e quem estava atrás nesse momento (-1: ninguém ainda). Ver AID. */
+  private late = false; private behind = -1;
   round?: Round; ids: number[] = [];
   private tries: { taken: number; gap: number }[] = [];
   /** O que cada um tirou na última vez que jogou. */
   private haul: Set<number>[];
   private random: () => number;
-  readonly seed: number; readonly stake: number; readonly ring: Ring; readonly players: number;
+  readonly seed: number; readonly stake: number; readonly ring: Ring; readonly players: number; private readonly help: typeof AID;
 
-  constructor(seed: number, stake: number, ring: Ring, players = 2) {
-    this.seed = seed; this.stake = stake; this.ring = ring; this.players = players; this.random = dice(seed);
+  constructor(seed: number, stake: number, ring: Ring, players = 2, help = AID) {
+    this.seed = seed; this.help = help; this.stake = stake; this.ring = ring; this.players = players; this.random = dice(seed);
     this.rest = Array(players).fill(null); this.focus = Array(players).fill(0); this.haul = Array.from({ length: players }, () => new Set());
     // O mesmo sorteio de tamanhos para todos: ninguém começa em vantagem.
     const sizes = Array.from({ length: BAG }, () => drawSize(this.random));
@@ -57,11 +74,40 @@ export class Match {
   from(angle: number, standing = false): Vec { const { x, z } = this.spot(); return { x, y: GRIP + height(x, z) + (standing ? STAND.hand : lift(x, z, angle, this.others())), z }; }
 
   get canFirm() { return this.phase === 'play' && this.focus[this.who] >= FULL; }
-  fire(angle: number, power: number, firm = false, standing = false, effect: Effect = 'reto') {
+  /** Desvio da mira (rad) para este teco, ou 0 quando não há ajuda. Ver AID. Só olha a partida, não muda nada nela. */
+  aid(angle: number, power: number, firm = false, standing = false, effect: Effect = 'reto') {
+    const { on, chance, near, cap, steps: budget } = this.help, who = this.who, mine = this.total(who), best = Math.max(...this.rest.map((_, p) => p === who ? 0 : this.total(p)));
+    if (!on || who !== this.behind || mine >= best || dice(this.seed ^ Math.imul(this.log.length + 1, 0x9e3779b1))() >= chance) return 0;
+    // Tirar burquinha só ajuda quem ainda pode passar o rival tirando; para os outros, esvaziar o círculo apressa a derrota.
+    const shot = round4(angle), ring = this.inRing, s = this.spot(), bow = effect === 'direita' ? 1 : effect === 'esquerda' ? -1 : 0, open = mine + ring.length > best, rivals = this.rivals();
+    let off = Infinity, span = 0;
+    for (const t of [...(open ? ring : []), ...rivals.map(p => this.rest[p]!)]) { const x = t.x - s.x, z = t.z - s.z, to = Math.atan2(x, -z) - bow * Math.asin(Math.min(.9, EFFECT.bend * Math.hypot(x, z) / 2)) - shot, d = Math.atan2(Math.sin(to), Math.cos(to)); if (Math.abs(d) < Math.abs(off)) { off = d; span = Math.hypot(x, z); } }
+    if (Math.abs(off) > near * DEG) return 0;
+    // Experimenta o teco como veio e, se der errado, no rumo do alvo e meio caminho para cada lado.
+    // O limite de passos (e não de tempo, para dar igual em qualquer aparelho) evita que a conta apareça como uma travada na hora de soltar.
+    const most = cap * DEG, force = round3(power); firm &&= this.canFirm; let steps = budget;
+    for (const turn of [0, Math.max(-most, Math.min(most, off)), most / 2, -most / 2].map(round4)) {
+      const r = this.launch(shot + turn, force, firm, standing, effect), inside = (i: number) => { const p = r.position(i); return Math.hypot(p.x - this.ring.x, p.z - this.ring.z) <= this.ring.radius; };
+      const won = () => rivals.some((p, i) => r.touched.has(i + 1) && this.haul[p].size > 0) || open && r.out.some((o, i) => o && i > rivals.length);
+      for (let n = 0; r.running && n < 300 && steps; n++, steps--) { // basta ver até a jogadeira deixar o alvo e o círculo para trás, com o resto decidido
+        r.step(); if (r.ticks % 12) continue; const p = r.position(0), v = r.bodies[0].linvel(), x = p.x - this.ring.x, z = p.z - this.ring.z;
+        if (Math.hypot(x, z) > this.ring.radius + 4 && x * v.x + z * v.z > 0 && (won() || Math.hypot(p.x - s.x, p.z - s.z) > span + 15 && r.bodies.every((_, i) => !i || !r.speed(i)))) break;
+      }
+      const good = !inside(0) && (won() || rivals.some((_, i) => inside(i + 1))); r.free();
+      if (good) return turn; if (!steps) break;
+    }
+    return 0;
+  }
+  /** Refaz um teco do `log` exatamente como foi, sem sortear a ajuda de novo. */
+  replay(s: Shot) { return this.fire(s.angle, s.power, s.firm, s.up, s.grip, s.aid ?? 0); }
+  private launch(angle: number, power: number, firm: boolean, standing: boolean, effect: Effect) {
+    const from = this.from(angle, standing), r = new Round(from, SHOOTER_RADIUS, this.others(), this.ring, firm ? { ...TUNING, ...FIRM } : TUNING); r.fire(from, angle, power, standing, effect); return r;
+  }
+  fire(angle: number, power: number, firm = false, standing = false, effect: Effect = 'reto', aid = this.aid(angle, power, firm, standing, effect)) {
     firm &&= this.canFirm; this.firm = firm; if (firm) this.focus[this.who] = 0;
     // Arredondado para que o mesmo teco possa ser refeito a partir de um texto curto.
-    const shot: Shot = { angle: Math.round(angle * 1e4) / 1e4, power: Math.round(power * 1e3) / 1e3, ...(firm && { firm }), ...(standing && { up: true }), ...(effect !== 'reto' && { grip: effect }) }, rivals = this.rivals(), marbles = this.inRing, from = this.from(shot.angle, standing);
-    this.round = new Round(from, SHOOTER_RADIUS, this.others(), this.ring, firm ? { ...TUNING, ...FIRM } : TUNING); this.round.fire(from, shot.angle, shot.power, standing, effect); this.log.push(shot);
+    const shot: Shot = { angle: round4(angle), power: round3(power), ...(firm && { firm }), ...(standing && { up: true }), ...(effect !== 'reto' && { grip: effect }), ...(aid && { aid }) }, rivals = this.rivals(), marbles = this.inRing;
+    this.round = this.launch(shot.angle + aid, shot.power, firm, standing, effect); this.log.push(shot);
     /** Corpo da simulação → jogador (0…) ou burquinha (players + id). */
     this.ids = [this.who, ...rivals, ...marbles.map(m => this.players + m.id)]; return this.round;
   }
@@ -98,6 +144,8 @@ export class Match {
     if (inside) this.focus[who] = 0; else if (kind === 'pass') this.focus[who] = Math.max(0, had - 1); else if (!this.firm) this.focus[who] = Math.min(FULL, had + 1);
     if (this.haul[who].size >= 2) this.focus.forEach((v, p) => { if (p !== who && v) { this.focus[p] = 0; broke = true; } });
     const ready = this.focus[who] === FULL && had < FULL;
+    this.late ||= this.inRing.length <= this.help.left;
+    if (this.late && this.behind < 0) { const t = this.rest.map((_, p) => this.total(p)), least = Math.min(...t); if (t.some(v => v > least)) this.behind = t.indexOf(least); }
     if (!this.inRing.length) { this.phase = 'end'; kind = 'end'; }
     else if (kind !== 'again') { this.who = (who + 1) % this.players; this.haul[this.who].clear(); }
     return { kind, who, taken: taken.length, stolen, returned, bare: touched && !stolen, sunk: fallen.some(p => p !== who), sent, ready, broke, next: this.who };
