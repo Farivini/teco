@@ -17,9 +17,9 @@ export function useBaked(b: Baked) { shared.tNoise.value = b.noise; shared.tSkin
 export const DAPPLE = /* glsl */`
   uniform sampler2D tDapple;uniform vec3 sunDir;
   /** Fração de sol que atravessa a copa até o ponto p (cm). */
-  float dappleAt(vec3 p){vec2 q=p.xz-sunDir.xz*(p.y/sunDir.y);q=mat2(.94,.34,-.34,.94)*q;
-    float a=texture2D(tDapple,q/vec2(205.,150.)+vec2(.13,.41)).r,b=texture2D(tDapple,q/vec2(620.,470.)+vec2(.57,.22)).g;
-    return mix(.44,1.95,smoothstep(.08,.98,a*.80+b*.40));}
+  float dappleAt(vec3 p){vec2 q=p.xz-sunDir.xz*(p.y/sunDir.y),d=normalize(sunDir.xz);q=vec2(dot(q,d),dot(q,vec2(-d.y,d.x)));
+    float a=texture2D(tDapple,q/vec2(290.,265.)+vec2(.13,.41)).r,b=texture2D(tDapple,q/vec2(830.,710.)+vec2(.57,.22)).g;
+    return mix(.42,2.15,smoothstep(.12,.90,a*(.62+.55*b)));}
 `;
 type Patch = { head?: string; varyingHead?: string; vertex?: string; color?: string; rough?: string; normal?: string; sun?: string; physical?: (chunk: string) => string; output?: string; uniforms?: Record<string, THREE.IUniform>; key: string };
 /** Acrescenta GLSL procedural a um material padrão, mantendo sombras, ambiente e tone mapping do Three.js. */

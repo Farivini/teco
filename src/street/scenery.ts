@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch, shared } from './light.ts';
 import { EYE, groundAt, PITCH, rayAt, FOCAL } from './view.ts';
 import { blob, bone, polygonize } from './sdf.ts';
-import { ARENA, CURB, curbPath, height, SOLID_STONE, STONES, TOWN, STONE_SCALE, stoneShape } from './field.ts';
+import { ARENA, CURB, curbPath, height, STONES, TOWN, STONE_SCALE, stoneShape } from './field.ts';
 
 /**
  * Rua brasileira no fim da tarde, montada como diorama a partir da vista de referência.
@@ -246,23 +246,27 @@ function curb() {
   const mesh = new THREE.Mesh(g, concrete); mesh.receiveShadow = true; mesh.frustumCulled = false; return mesh;
 }
 
+/** Folhas caídas do primeiro plano: pé da folha, giro e tamanho. */
+export const LEAVES = ([[95, 604, .1, .62], [1553, 481, -.15, .80], [1612, 577, .25, .90], [1655, 441, .1, .85], [1602, 354, .3, .8], [1230, 860, 2.2, .55], [300, 545, 1.1, .6], [1480, 330, 2.8, .8], [210, 335, .6, .9]] as const).map(([px, py, turn, s]) => { const g = groundAt(px, py); return { x: g.x - 3 * s, z: g.z, turn, s }; });
 /** Pedras, folhas secas e gravetos do primeiro plano. */
 function litter(rand: () => number) {
-  const group = new THREE.Group(), stoneMat = patch(new THREE.MeshStandardMaterial({ roughness: .85 }), { key: 'stone', color: '{float n=texture2D(tNoise,vPos.xz*.19).r,m=texture2D(tNoise,vPos.xy*.42).b;diffuseColor.rgb=mix(vec3(.23,.135,.090),vec3(.50,.345,.245),n*.7+m*.4)*mix(.5,1.,smoothstep(-.7,.3,vRest.y));}' });
-  const pebble = (detail: number) => { const g = new THREE.IcosahedronGeometry(1, detail), p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) p.setXYZ(i, ...stoneShape(p.getX(i), p.getY(i), p.getZ(i))); g.computeVertexNormals(); return g; };
-  // Pedra que desvia bolinha tem mais detalhe e faz sombra; cascalho é só desenho.
+  const group = new THREE.Group(), stoneMat = patch(new THREE.MeshStandardMaterial({ roughness: .85 }), { key: 'stone', varyingHead: 'varying vec2 vStone;\n', head: 'varying vec2 vStone;', vertex: 'vStone=instanceMatrix[3].xz;', color: '{float n=texture2D(tNoise,vPos.xz*.19).r,m=texture2D(tNoise,vPos.xy*.42).b;float id=fract(sin(dot(floor(vStone*7.),vec2(12.9,78.2)))*437.5);diffuseColor.rgb=mix(mix(vec3(.25,.215,.185),vec3(.46,.37,.29),id),vec3(.40,.235,.155),n*.55)*(.72+.55*m)*mix(.40,1.,smoothstep(-.6,.35,vRest.y));}' });
+  const pebble = (detail: number) => { const ico = new THREE.IcosahedronGeometry(1, detail); ico.deleteAttribute('normal'); ico.deleteAttribute('uv'); const g = mergeVertices(ico), p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) p.setXYZ(i, ...stoneShape(p.getX(i), p.getY(i), p.getZ(i))); g.computeVertexNormals(); return g; };
+  // Cascalho tem menos detalhe. A sombra delas é a mancha de `contacts()`, em ground.ts.
   const m = new THREE.Matrix4(), q = new THREE.Quaternion();
-  for (const solid of [true, false]) {
-    const list = STONES.filter(s => s.size >= SOLID_STONE === solid), mesh = new THREE.InstancedMesh(pebble(solid ? 3 : 1), stoneMat, list.length);
+  for (const near of [true, false]) {
+    const list = STONES.filter(s => s.size >= .3 === near), mesh = new THREE.InstancedMesh(pebble(near ? 3 : 1), stoneMat, list.length);
     list.forEach((s, i) => mesh.setMatrixAt(i, m.compose(V(s.x, s.y, s.z), q.setFromEuler(new THREE.Euler(...s.turn)), V(...STONE_SCALE).multiplyScalar(s.size))));
-    mesh.castShadow = solid; mesh.receiveShadow = true; mesh.computeBoundingSphere(); group.add(mesh);
+    mesh.receiveShadow = true; mesh.computeBoundingSphere(); group.add(mesh);
   }
   const leafMat = patch(new THREE.MeshStandardMaterial({ roughness: .7, side: THREE.DoubleSide }), { key: 'dry-leaf', color: '{float v=smoothstep(.10,.0,abs(vRest.z)),r=smoothstep(.06,.0,abs(fract((vRest.x-abs(vRest.z)*.8)*.9)-.5)-.02);float n=texture2D(tNoise,vPos.xz*.12).r;diffuseColor.rgb=mix(vec3(.10,.125,.028),vec3(.34,.20,.06),smoothstep(.35,.65,n+vColorMix*.5-.2))*(1.+.5*v+.12*r);}'.replace('vColorMix', '(fract(vPos.x*.013)-.3)'), output: 'outgoingLight+=diffuseColor.rgb*.10;' });
   const green = leafShape(6.4, 1.75, .28, 9);
-  for (const [x, y, a, s] of [[95, 604, .1, .62], [1553, 481, -.15, .80], [1612, 577, .25, .90], [1655, 441, .1, .85], [1602, 354, .3, .8], [1230, 860, 2.2, .55], [300, 545, 1.1, .6], [1480, 330, 2.8, .8], [210, 335, .6, .9]] as const) {
-    const g = groundAt(x, y), leaf = new THREE.Mesh(green, leafMat); leaf.scale.set(s, s, s); leaf.position.set(g.x - 3 * s, .55 * s + .5 + height(g.x, g.z), g.z); leaf.rotation.set(.12, a, .1); leaf.castShadow = leaf.receiveShadow = true; group.add(leaf);
+  for (const { x, z, turn, s } of LEAVES) {
+    const leaf = new THREE.Mesh(green, leafMat); leaf.scale.set(s, s, s); leaf.position.set(x, .55 * s + .5 + height(x + 3 * s, z), z); leaf.rotation.set(.12, turn, .1); leaf.castShadow = leaf.receiveShadow = true; group.add(leaf);
   }
-  const g0 = groundAt(1248, 588), g1 = groundAt(1368, 594), rest = (t: number, y: number) => { const p = g0.clone().lerp(g1, t); return p.setY(height(p.x, p.z) + y); }, twig = tube([rest(0, .5), rest(.4, .75), rest(.7, .6), rest(1, .7)], .42, 14, 7), tm = new THREE.Mesh(twig, plain(0xa8764e, 'twig')); tm.castShadow = tm.receiveShadow = true; group.add(tm);
+  const g0 = groundAt(1248, 588), g1 = groundAt(1368, 594), rest = (t: number, y: number) => { const p = g0.clone().lerp(g1, t); return p.setY(height(p.x, p.z) + y); }, twig = tube([rest(0, .5), rest(.4, .75), rest(.7, .6), rest(1, .7)], .42, 14, 7), tm = new THREE.Mesh(twig, plain(0x9a7a5c, 'twig')); // galho seco: afina e fecha nas pontas, com um nó
+  { const p = twig.getAttribute('position'), ring = 8, c = new THREE.Vector3(), v = new THREE.Vector3(); for (let i = 0; i < 15; i++) { c.set(0, 0, 0); for (let j = 0; j < 7; j++) c.add(v.fromBufferAttribute(p, i * ring + j)); c.divideScalar(7); const t = i / 14, k = i % 14 ? .62 + .30 * t + .30 * Math.exp(-((t - .8) ** 2) * 90) : .08; for (let j = 0; j < ring; j++) { v.fromBufferAttribute(p, i * ring + j).sub(c).multiplyScalar(k).add(c); p.setXYZ(i * ring + j, v.x, v.y, v.z); } } twig.computeVertexNormals(); }
+  tm.castShadow = tm.receiveShadow = true; group.add(tm);
   return group;
 }
 /** Capim ao pé dos muros. */
