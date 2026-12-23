@@ -33,7 +33,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }
     // Menu no meio da partida não perde o jogo.
     await page.locator('#go').tap(); await expect(state).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 });
     await page.locator('#reset').tap(); await expect(page.locator('#menu')).toBeVisible(); await page.locator('#resume').tap(); await expect(state).toHaveAttribute('data-phase', 'aim'); await expect(state).toHaveAttribute('data-shots', '1');
-    const boxes = await page.locator('#turn, #points, #force, #stance, nav').evaluateAll(list => list.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
+    const boxes = await page.locator('#turn, #points, #force, #stance, #grip, #gripLeft, nav').evaluateAll(list => list.filter(e => e.getClientRects().length).map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
     for (const [l, t, r, b] of boxes) { expect(l).toBeGreaterThanOrEqual(0); expect(t).toBeGreaterThanOrEqual(0); expect(r).toBeLessThanOrEqual(viewport.width); expect(b).toBeLessThanOrEqual(viewport.height); }
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) { const [a, b] = [boxes[i], boxes[j]]; expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false); }
     expect(errors).toEqual([]); await page.close();
@@ -91,3 +91,18 @@ test('rua: rival empurrado para dentro do círculo fica sabendo e joga da linha'
   await expect(page.locator('#why')).toContainText('empurrou sua jogadeira para dentro: você devolveu 2'); await expect(page.locator('#why')).toContainText('trás da linha'); await expect(s).toHaveAttribute('data-ring', '3');
   expect(errors).toEqual([]); await page.close();
 });
+for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }]) {
+  test(`rua: puxar o dedão e empurrar atira com o dedo ainda na tela em ${viewport.width}x${viewport.height}`, async ({ browser }) => {
+    test.setTimeout(150_000);
+    const page = await browser.newPage({ viewport, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), s = state(page), touch = await page.context().newCDPSession(page);
+    await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; match.phase = 'play'; turn(); }); await expect(s).toHaveAttribute('data-phase', 'aim');
+    // Horários explícitos: a velocidade do dedo não depende da rapidez desta máquina. Deitado, a pega é o botão da direita.
+    const start = Date.now() / 1000, landscape = viewport.width > viewport.height, box = await page.locator('#grip').boundingBox(), p = landscape ? { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 } : await hand(page);
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', ms: number, back = 0) => touch.send('Input.dispatchTouchEvent', { type, timestamp: start + ms / 1000, touchPoints: type === 'touchEnd' ? [] : [{ x: p.x, y: p.y + back }] });
+    await send('touchStart', 0); await Promise.all([80, 160, 240, 320, 400, 560, 640].map(t => send('touchMove', t, Math.min(80, t / 4))));
+    await expect(s).toHaveAttribute('data-phase', 'charge'); await page.waitForTimeout(1500); const armed = await page.evaluate(() => Number(document.querySelector('.gauge')!.getAttribute('aria-valuenow'))) / 100; expect(armed).toBeGreaterThan(.3);
+    await Promise.all([80, 50, 20, -10, -40].map((back, i) => send('touchMove', 656 + i * 16, back)));
+    await expect(s).toHaveAttribute('data-shots', '1', { timeout: 25_000 }); await send('touchEnd', 900);
+    expect(Math.abs(await page.evaluate(() => (window as unknown as { teco: { match: any } }).teco.match.log[0].power) - armed)).toBeLessThan(.03); expect(errors).toEqual([]); await page.close();
+  });
+}

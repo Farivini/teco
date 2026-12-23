@@ -4,6 +4,7 @@ import { bakeAll } from './bake.ts';
 import { environment, shared, SUN, useBaked } from './light.ts';
 import { createGround } from './ground.ts';
 import { createMarble, type Glass } from './marble.ts';
+import { Pull } from './gesture.ts';
 import { ARM_AXIS, gripCenter, shooterRadius, StreetHand, WRIST_AT } from './hand.ts';
 import { height, RING, TOWN } from './field.ts';
 import { BAG, Match, type Outcome } from './match.ts';
@@ -37,7 +38,8 @@ const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => setTi
 /** Deitado a tela é baixa: olho mais perto do chão, para a mão e o círculo caberem juntos. */
 const LOW = { eye: 36, back: 36, pitch: .39 }, LOW_WIDE = { eye: 28, back: 34, pitch: .34 }, HIGH = { eye: 128 - STAND.hand, back: 34, pitch: .645 }, FOV = { portrait: 60, landscape: 42, focus: .8 };
 /** Gesto, em pixels: puxão mínimo (menos que isso desiste) e ganhos de giro em rad/px, livre e com o teco armado. */
-const PULL = { least: 24, slack: 12, shortest: 90 }, TURN = .0035, FINE = .0009;
+/** Recuo do dedo (px) que dá força total: o menor, mesmo perto da borda de baixo. */
+const SHORTEST = 64, TURN = .0035, FINE = .0009;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (t: number) => t * t * (3 - 2 * t);
 
@@ -75,8 +77,8 @@ async function run() {
   let shake = 0, firm = false, gentle = 1;
   /** Postura escolhida por cada um, e a transição entre elas: 0 agachado, 1 de pé. */
   const standing = PLAYERS.map(() => false); let tall = 0, tilt = 0, focus = 0, swing: { from: number; to: number; at: number } | null = null;
-  /** Dedo na tela: girando o corpo ou puxando a mão. `trail` guarda o gesto recente, porque o dedo escorrega ao sair. */
-  let mode: 'look' | 'pull' = 'look', trail: { t: number; power: number; angle: number }[] = [], reach = 150;
+  /** Dedo na tela: girando o corpo ou puxando a mão. `cock` é quanto o dedão está armado. */
+  let mode: 'look' | 'pull' = 'look', finger: Pull | undefined, cock = 0, notch = 0, snapping = 55;
   let help = false; try { help = localStorage.getItem('teco.ajuda') === '1'; } catch { /* sem armazenamento */ }
   let angle = 0, press = 0, pressAngle = 0, downX = 0, downY = 0, power = 0, since = 0, before = 0, acc = 0, pointer: number | null = null, dirty = true, shadows = true, clearAt = 0, ratio = 1;
   const follow = new THREE.Vector3(), message = (text: string, ms = 1000) => { $('message').textContent = text; clearAt = performance.now() + ms; };
@@ -92,10 +94,12 @@ async function run() {
     $('low').setAttribute('aria-pressed', String(!standing[match.who])); $('high').setAttribute('aria-pressed', String(standing[match.who]));
     Object.assign(loading.dataset, { phase, who: String(match.who), stage: match.phase, shots: String(match.log.length), ring: String(match.inRing.length), totals: `${match.total(0)}-${match.total(1)}`, last: last?.kind ?? '' });
   }
+  /** Estalinhos ao armar, um a cada quarto da força, mais agudos perto do fim. */
+  function click() { const n = Math.floor(power * 4 + .001); if (n > notch) sound.cock(n / 4); if (n > notch || power * 4 < notch - .12) notch = n; }
   function gauge() { $('power').style.transform = `scaleX(${power})`; $('power').parentElement!.setAttribute('aria-valuenow', String(Math.round(power * 100))); }
   /** Texto de ajuda: o gesto nas primeiras jogadas, e como desistir enquanto a mão está presa. */
   function coach() {
-    const text = phase === 'charge' ? (power ? '' : 'Puxe para trás · solte aqui para desistir') : phase === 'aim' && match.log.length < 4 ? 'Arraste para virar · pegue na mão e puxe' : '';
+    const text = phase === 'charge' ? (power ? '' : 'Puxe para trás · volte devagar para desistir') : phase === 'aim' && match.log.length < 4 ? 'Arraste para virar · puxe o dedão e empurre' : '';
     if ($('hint').textContent !== text) $('hint').textContent = text;
   }
   const facing = (p: { x: number; z: number }) => { const s = match.spot(); return Math.atan2(p.x - s.x, s.z - p.z); };
@@ -151,27 +155,28 @@ async function run() {
     [grip.ax, grip.ay] = on(0, GRIP, 0); [grip.bx, grip.by] = on(5, 3, 8); const [ex, ey] = on(5.5, GRIP, 0); grip.r = Math.max(48, Math.hypot(ex - grip.ax, ey - grip.ay));
   }
   function onHand(x: number, y: number) { locate(); const dx = grip.bx - grip.ax, dy = grip.by - grip.ay, t = clamp(((x - grip.ax) * dx + (y - grip.ay) * dy) / (dx * dx + dy * dy || 1)); return Math.hypot(x - grip.ax - dx * t, y - grip.ay - dy * t) < grip.r; }
-  function grab(x: number, y: number) {
-    sound.wake(); const h = canvas.clientHeight; downX = x; downY = y; reach = Math.max(PULL.shortest, Math.min(h * (h > canvas.clientWidth ? .18 : .28), h - y - 14));
-    mode = 'pull'; phase = 'charge'; press = performance.now(); swing = null; pressAngle = angle; power = 0; trail = []; hud();
+  function arm() { sound.wake(); finger = undefined; mode = 'pull'; phase = 'charge'; press = performance.now(); swing = null; pressAngle = angle; power = cock = notch = 0; hud(); }
+  function grab(e: PointerEvent) {
+    arm(); const h = canvas.clientHeight; finger = new Pull(e.clientX, e.clientY, e.timeStamp, Math.max(SHORTEST, Math.min(h * (h > canvas.clientWidth ? .18 : .28), h - e.clientY - 14)));
   }
-  function pull(e: PointerEvent) {
-    const dx = e.clientX - downX, dy = e.clientY - downY, least = PULL.least + (power ? -4 : 4);
-    power = dy < least ? 0 : .1 + .9 * clamp((dy - PULL.least) / (reach - PULL.least)); angle = pressAngle - Math.sign(dx) * Math.max(0, Math.abs(dx) - PULL.slack) * FINE;
-    trail.push({ t: e.timeStamp, power, angle }); if (trail.length > 40) trail.shift(); coach(); raise(); gauge(); dirty = true;
+  /** O dedo é o dedão. Empurrar para a frente atira no instante em que ele passa pela burquinha. */
+  function pull(e: PointerEvent, up = false) {
+    if (!finger) return; const list = up ? [] : e.getCoalescedEvents?.() ?? []; let go = false;
+    for (const s of list.length ? list : [e]) if (go = up ? finger.up(s.clientX, s.clientY, s.timeStamp) : finger.move(s.clientX, s.clientY, s.timeStamp)) break;
+    power = finger.power; cock = finger.cock; angle = pressAngle - finger.side * FINE;
+    if (go) shoot(); else if (up) cancel(); else { coach(); raise(); gauge(); click(); } dirty = true;
   }
-  /** Soltou: vale o que o dedo marcava 70 ms antes. Sem puxão, não há teco. */
-  function release(at: number) { const held = trail.filter(s => s.t <= at - 70).at(-1); if (power && held?.power) { power = held.power; angle = held.angle; } if (power) shoot(); else cancel(); }
   function tremor(now: number) { shake = firm ? 0 : sway(power, (now - press) / 1000, gentle, standing[match.who]); raise(); }
-  function shoot() { tremor(performance.now()); phase = 'flick'; since = performance.now(); gauge(); hud(); }
+  function shoot() { tremor(performance.now()); snapping = finger?.pushing ? 16 : 55; phase = 'flick'; since = performance.now(); gauge(); hud(); }
   const cancel = () => { pointer = null; if (phase === 'charge') { phase = 'aim'; shake = 0; raise(); power = 0; gauge(); hud(); shadows = true; } };
-  canvas.addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; pointer = e.pointerId; canvas.setPointerCapture(pointer); if (onHand(e.clientX, e.clientY)) grab(e.clientX, e.clientY); else { mode = 'look'; swing = null; downX = e.clientX; downY = e.clientY; } });
-  $('grip').addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; e.preventDefault(); pointer = e.pointerId; canvas.setPointerCapture(pointer); grab(e.clientX, e.clientY); });
+  canvas.addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; pointer = e.pointerId; canvas.setPointerCapture(pointer); if (onHand(e.clientX, e.clientY)) grab(e); else { mode = 'look'; swing = null; downX = e.clientX; downY = e.clientY; } });
+  // Deitado a mão fica longe dos dedões: há uma pega de cada lado, para destros e canhotos.
+  for (const id of ['grip', 'gripLeft']) $(id).addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; e.preventDefault(); pointer = e.pointerId; canvas.setPointerCapture(pointer); grab(e); });
   canvas.addEventListener('pointermove', e => {
     if (pointer !== e.pointerId) return; if (phase === 'charge') return pull(e); if (phase !== 'aim' || mode !== 'look') return;
     angle += (e.clientX - downX) * -TURN; tilt = clamp(tilt + (e.clientY - downY) * TURN * .6, -.5, .55); downX = e.clientX; downY = e.clientY; raise(); dirty = shadows = true;
   });
-  canvas.addEventListener('pointerup', e => { if (pointer !== e.pointerId) return; pointer = null; if (phase === 'charge') { pull(e); release(e.timeStamp); } });
+  canvas.addEventListener('pointerup', e => { if (pointer !== e.pointerId) return; pointer = null; if (phase === 'charge') pull(e, true); });
   canvas.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); });
   canvas.addEventListener('pointercancel', cancel); canvas.addEventListener('lostpointercapture', e => { if (pointer === e.pointerId) cancel(); }); addEventListener('blur', cancel);
   // Teclado: setas viram e dão força, espaço solta, Esc desiste, C muda a postura, Q alterna rival e círculo
@@ -179,7 +184,7 @@ async function run() {
     if (pointer !== null || phase !== 'aim' && phase !== 'charge') return; const rival = match.rest[1 - match.who];
     if (e.key === 'Escape') cancel();
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { swing = null; angle += (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey || phase === 'charge' ? .004 : .03); raise(); dirty = shadows = true; }
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (phase === 'aim') { if (e.key === 'ArrowDown') return; grab(0, 0); } power = clamp(power + (e.key === 'ArrowUp' ? .05 : -.05)); if (power < .05) cancel(); coach(); gauge(); dirty = true; }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (phase === 'aim') { if (e.key === 'ArrowDown') return; arm(); } power = cock = clamp(power + (e.key === 'ArrowUp' ? .05 : -.05)); if (power < .05) cancel(); coach(); gauge(); dirty = true; }
     else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); if (!e.repeat && phase === 'charge' && power) shoot(); }
     else if (e.key === 'c' || e.key === 'C') stance(!standing[match.who]);
     else if ((e.key === 'q' || e.key === 'Q') && rival) turnTo(Math.abs(wrap(facing(rival) - angle)) < .1 ? facing(RING) : facing(rival));
@@ -206,7 +211,7 @@ async function run() {
     if (phase === 'charge') { tremor(now); if (tilt) tilt *= Math.exp(-dt * 12); dirty = shadows = true; }
     else if (phase === 'flick') {
       dirty = shadows = true;
-      if (now - since > 55) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who]); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
+      if (now - since > snapping) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who]); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'fly' && round) {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
       let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve
@@ -230,10 +235,10 @@ async function run() {
     const travel = aiming ? 0 : phase === 'return' ? 1 - ease(clamp((now - since) / 620)) : phase === 'fly' ? ease(clamp((now - since) / 620)) : 1;
     const away = phase === 'fly' ? ease(clamp((now - since - 150) / 330)) : travel;
     rig.position.set(origin.x, origin.y, origin.z); rig.rotation.y = -angle; wrist.rotation.y = -shake;
-    const snap = phase === 'fly' ? Math.min(1, (now - since) / 45) * (1 - ease(clamp((now - since - 120) / 300))) : 0, squeeze = phase === 'charge' ? power : phase === 'flick' ? power * (1 - clamp((now - since) / 55)) : 0;
-    hand.pose(squeeze, snap); const edge = calm(standing[shooter]), nervous = firm ? 0 : clamp((squeeze - edge) / (1 - edge)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
+    const snap = phase === 'fly' ? Math.min(1, (now - since) / 45) * (1 - ease(clamp((now - since - 120) / 300))) : 0, squeeze = phase === 'charge' ? power : phase === 'flick' ? power * (1 - clamp((now - since) / snapping)) : 0;
+    const bend = phase === 'charge' ? cock : phase === 'flick' ? cock * (1 - clamp((now - since) / snapping)) : 0; hand.pose(bend, snap); const edge = calm(standing[shooter]), nervous = firm ? 0 : clamp((squeeze - edge) / (1 - edge)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
     // A mira treme na mão, não na câmera: a burquinha desliza de lado e continua alinhada, a partir do olho, com o rumo do teco.
-    const low = canvas.clientHeight > canvas.clientWidth ? LOW : LOW_WIDE, view = { eye: mix(low.eye, HIGH.eye, ease(tall)), back: mix(low.back, HIGH.back, ease(tall)), pitch: mix(low.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = 1.7 * squeeze;
+    const low = canvas.clientHeight > canvas.clientWidth ? LOW : LOW_WIDE, view = { eye: mix(low.eye, HIGH.eye, ease(tall)), back: mix(low.back, HIGH.back, ease(tall)), pitch: mix(low.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = .7 * bend;
     wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995; if (phase === 'fly' && now - since < 700) shadows = true;
 
     // Bolinhas: da simulação enquanto há um teco em curso, da partida no resto do tempo

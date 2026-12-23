@@ -19,6 +19,8 @@ function play(f: number, d: number, g: number, grain = false, end = f) {
 }
 const buzz = (n: number) => { try { navigator.vibrate?.(n); } catch { /* indisponível */ } };
 export const flick = (p: number) => { play(2900, .064, .6, true); play(430, .08, .4, false, 88); play(1300, .043, .15); buzz(10 + 13 * p); };
+/** Dedão armando: um clique por degrau. */
+export const cock = (k: number) => { play(900 + 700 * k, .022, .05 + .07 * k); play(2600, .014, .12, true); buzz(6); };
 export const glass = (speed: number) => { const k = Math.max(.14, Math.min(1, speed / 2)); play(2330, .157, .3 * k); play(3830, .1, .2 * k); play(6210, .05, .12 * k); play(4100, .021, .45 * k, true); if (speed > .4) buzz(9); };
 /** Batida seca do vidro no concreto ou numa pedra. */
 export const stone = (speed: number) => { const k = Math.max(.12, Math.min(1, speed / 3)); play(1500, .05, .5 * k, true); play(310, .07, .34 * k, false, 150); play(3300, .035, .12 * k); if (speed > .8) buzz(12); };
