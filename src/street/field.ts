@@ -6,7 +6,7 @@ import { depthAt, FOCAL, groundAt } from './view.ts';
  */
 export const ARENA = { x: 0, z: -135, halfX: 165, halfZ: 185, corner: 60 };
 /** Círculo de giz e linha de onde se joga no começo (centro da jogadeira na mão). */
-export const RING = { x: -1.2, z: -151, radius: 32 }, LINE = { x: -.3, z: -21.1 };
+export const RING = { x: -1.2, z: -185, radius: 32 }, LINE = { x: -.3, z: 0 };
 /** O casario foi montado em torno da vista de referência; ampliado, a mesma vista ganha portas e muros do tamanho de gente. */
 export const TOWN = 3.4;
 export const CURB = { height: 5, width: 5 };

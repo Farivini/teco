@@ -202,3 +202,18 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 **Validação:** 28 testes de física e regras passaram. 9 de 9 no navegador. Custo por quadro em renderização por software, contra a etapa 4: 4% maior com a cena em movimento e 14% com ela parada. **Não testado em celular físico.**
 
 **Próximo:** ajustar no aparelho com Vinicius; depois, convite por link e outros jeitos de tecar.
+
+### 2026-12-23 — Claude — etapa 5, ajustes de regras e distância
+**Decidido por Vinicius:**
+1. A linha "ficava longe" do círculo (sem medida; 1,5 m é escolha de Claude, a confirmar no aparelho).
+2. Acertar a jogadeira do rival só vale se ele tirou bolinha do círculo. Continua sendo o que ele tirou na rodada; sem nada a levar, a vez passa, com aviso na tela.
+3. Rival empurrado para dentro do círculo devolve o que ganhou na partida e volta para a linha. O roubo é contado antes: quem acertou fica com o que ele tirou na rodada, e o resto volta ao círculo. A barra de Mão Firme dele não muda.
+4. Tirar duas ou mais na mesma vez zera a Mão Firme do rival: mantido.
+
+Estas respostas substituem as interpretações anotadas nas etapas 3 e 4.
+
+**Feito:** `Outcome` ganhou `bare`, `sunk` e `sent`. Da linha à borda, 153 cm (eram 98): círculo em z=-185, linha em z=0. Força máxima de 8,5 para 9,5 m/s, Mão Firme até 6 m/s, alcance de pé até 240 cm. Olho agachado a 36 cm em pé e 28 cm deitado; deitado, o seletor de postura fica à esquerda.
+
+**Balanço:** a simulação agora inclui o tremor. Da linha, com 70% de força, 48% dos tecos tiram algo (eram 71% a 98 cm); com 100%, 35%; Mão Firme, 51%, com 88 burquinhas contra 55 em 100 tecos; de pé, 38%. O primeiro teco ficou mais difícil, mas as partidas entre robôs não ficaram mais longas.
+
+**Validação:** 30 testes de física e regras e 10 de navegador passaram. **Não testado em celular físico.**

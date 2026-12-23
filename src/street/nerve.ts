@@ -13,4 +13,4 @@ export function sway(power: number, seconds: number, ease = 1, standing = false)
 /** Tecos certeiros para encher a barra. */
 export const FULL = 3;
 /** Mão Firme: jogadeira mais pesada e força máxima (m/s) contida, que não passa por cima. Medido em checks/street-balance.test.ts. */
-export const FIRM = { heavy: 3, fast: 7 };
+export const FIRM = { heavy: 3, fast: 6 };

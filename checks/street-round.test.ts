@@ -23,7 +23,7 @@ test('o teco acerta o alvo mirado em qualquer força', () => {
 test('mesmo teco, mesmo resultado; alvo empurrado para fora conta', () => {
   const run = () => { const r = new Round(start, R, layout, ring); r.fire(start, .11, .93); play(r); const s = JSON.stringify([r.count, ...r.bodies.map((_, i) => r.position(i))]); r.free(); return s; };
   assert.equal(run(), run());
-  const r = new Round(start, R, [{ x: 0, z: -84, radius: 1.5 }], ring); r.fire(start, 0, 1); play(r);
+  const r = new Round(start, R, [{ x: 0, z: -84, radius: 1.5 }], ring); r.fire(start, 0, .6); play(r);
   assert.equal(r.count, 1); assert.equal(r.remaining, 0); assert.ok(r.touched.has(1)); r.free();
 });
 test('nada afunda no chão, em teco forte', () => {

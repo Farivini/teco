@@ -51,7 +51,7 @@ button:focus-visible{outline:.2em solid #ffd471;outline-offset:.15em}
 @media(orientation:landscape){#hint{left:max(1.4em,env(safe-area-inset-left));transform:none;bottom:calc(max(1.5em,env(safe-area-inset-bottom)) + 3.9em)}}
 @media(orientation:portrait){#stance{top:calc(max(1.1em,env(safe-area-inset-top)) + 4.6em)}#message{top:26%}}
 @media(orientation:landscape) and (pointer:coarse){#grip{display:block}}
-@media(max-height:480px){.edge{top:26%;width:46px;height:46px}#toRing{top:calc(26% + 52px)}#grip{top:52%}:root{--u:clamp(.56rem,2.9vh,.8rem)}.card{width:min(44em,86vw);padding:1em 1.6em;touch-action:pan-y}.card ul{columns:2;column-gap:1.6em;margin-top:.8em}.card p{margin:.5em 0 .8em}.card h2{margin:.5em 0}}
+@media(max-height:480px){#stance{left:max(1.1em,env(safe-area-inset-left));top:calc(max(1.1em,env(safe-area-inset-top)) + 4em);transform:none}.edge{top:26%;width:46px;height:46px}#toRing{top:calc(26% + 52px)}.edge[data-side=left]{top:32%}#toRing[data-side=left]{top:calc(32% + 52px)}#grip{top:52%}:root{--u:clamp(.56rem,2.9vh,.8rem)}.card{width:min(44em,86vw);padding:1em 1.6em;touch-action:pan-y}.card ul{columns:2;column-gap:1.6em;margin-top:.8em}.card p{margin:.5em 0 .8em}.card h2{margin:.5em 0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* O botão da Mão Firme ocupa a linha do texto de ajuda. */

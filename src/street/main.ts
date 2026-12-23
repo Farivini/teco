@@ -34,7 +34,8 @@ const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => setTi
  * Olho de quem joga, medido a partir da burquinha na mão. Sem desvio lateral: olho, burquinha e alvo ficam no mesmo plano,
  * então a própria burquinha é a mira. Campo de visão vertical em graus, com o celular em pé e deitado, e ao armar o teco.
  */
-const LOW = { eye: 28, back: 34, pitch: .34 }, HIGH = { eye: 128 - STAND.hand, back: 34, pitch: .645 }, FOV = { portrait: 60, landscape: 47, focus: .8 };
+/** Deitado a tela é baixa: olho mais perto do chão, para a mão e o círculo caberem juntos. */
+const LOW = { eye: 36, back: 36, pitch: .39 }, LOW_WIDE = { eye: 28, back: 34, pitch: .34 }, HIGH = { eye: 128 - STAND.hand, back: 34, pitch: .645 }, FOV = { portrait: 60, landscape: 42, focus: .8 };
 /** Gesto, em pixels: puxão mínimo (menos que isso desiste) e ganhos de giro em rad/px, livre e com o teco armado. */
 const PULL = { least: 24, slack: 12, shortest: 90 }, TURN = .0035, FINE = .0009;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -108,7 +109,7 @@ async function run() {
     // Nas duas primeiras partidas do aparelho a mão treme pela metade; o cartão avisa.
     let played = 9; try { played = Number(localStorage.getItem('teco.partidas') ?? 0); localStorage.setItem('teco.partidas', String(played + 1)); } catch { /* sem armazenamento */ }
     gentle = played < 2 ? .5 : 1;
-    match = new Match(seed++, stake, RING); round = undefined; last = undefined; resume = null; wiped = false; balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
+    match = new Match(seed++, stake, RING); round = undefined; last = undefined; resume = null; wiped = sunk = false; sent = 0; balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
     handOver('Tira-início: jogue de trás da linha. Começa quem tirar mais do círculo. Se ninguém tirar, quem chegar mais perto.' + (gentle < 1 ? ' Primeiras partidas: a mão treme menos com força demais.' : ''));
   }
   function handOver(text: string) {
@@ -118,13 +119,13 @@ async function run() {
     if (!['aim', 'pass', 'end'].includes(phase)) return; resume = phase === 'end' ? null : phase; phase = 'menu'; $('resume').hidden = !resume; show('menu'); hud();
   }
   /** O rival perdeu a barra durante esta vez: ele fica sabendo ao receber o celular. */
-  let wiped = false;
+  let wiped = false, sunk = false, sent = 0;
   function report(o: Outcome) {
-    wiped ||= o.broke;
+    wiped ||= o.broke; sunk ||= o.sunk; sent += o.sent; const push = o.sunk ? `Rival para dentro${o.sent ? `: devolve ${o.sent}` : ''}` : '';
     if (o.kind === 'order') return message(o.taken ? `Tirou ${o.taken}!` : 'Não tirou nenhuma', 1500);
-    if (o.kind === 'inside') return message(o.returned ? `Parou dentro: devolve ${o.returned}` : 'Parou dentro', 1900);
-    if (o.kind === 'pass') return message('Não tirou nenhuma', 1300);
-    message([o.taken && `+${o.taken}`, o.stolen && `Levou ${o.stolen} do rival!`].filter(Boolean).join('  ') + (o.ready ? '  Mão Firme pronta!' : o.kind === 'again' ? '  Joga de novo' : ''), 1600);
+    if (o.kind === 'inside') return message([o.returned ? `Parou dentro: devolve ${o.returned}` : 'Parou dentro', push].filter(Boolean).join('  '), 1900);
+    if (o.kind === 'pass') return message(push || (o.bare ? 'O rival não tinha nada para levar' : 'Não tirou nenhuma'), 1500);
+    message([o.taken && `+${o.taken}`, o.stolen && `Levou ${o.stolen} do rival!`, push].filter(Boolean).join('  ') + (o.ready ? '  Mão Firme pronta!' : o.kind === 'again' ? '  Joga de novo' : ''), 1600);
   }
   function advance(o: Outcome) {
     if (o.kind === 'end') {
@@ -136,7 +137,8 @@ async function run() {
     if (o.kind === 'order') return handOver(o.first === undefined ? 'Sua vez no tira-início. Jogue de trás da linha.' : `Você começa: ${o.more ? 'tirou mais do círculo' : 'chegou mais perto'}. Tirou e saiu do círculo, joga de novo.`);
     const rival = NAMES[o.who], where = match.rest[match.who] ? 'Você joga de onde sua jogadeira parou.' : 'Você joga de trás da linha.';
     const lost = wiped ? ' Sua Mão Firme zerou: o outro tirou duas na mesma vez.' : ''; wiped = false;
-    handOver(`${o.kind === 'inside' ? `${rival} parou dentro${o.returned ? ` e devolveu ${plural(o.returned)}` : ''}.` : `${rival} não tirou nenhuma.`} ${where}${lost}`);
+    const fell = sunk ? ` Ele empurrou sua jogadeira para dentro${sent ? `: você devolveu ${plural(sent)}` : ''}.` : ''; sunk = false; sent = 0;
+    handOver(`${o.kind === 'inside' ? `${rival} parou dentro${o.returned ? ` e devolveu ${plural(o.returned)}` : ''}.` : `${rival} não tirou nenhuma.`}${fell} ${where}${lost}`);
   }
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
@@ -231,7 +233,7 @@ async function run() {
     const snap = phase === 'fly' ? Math.min(1, (now - since) / 45) * (1 - ease(clamp((now - since - 120) / 300))) : 0, squeeze = phase === 'charge' ? power : phase === 'flick' ? power * (1 - clamp((now - since) / 55)) : 0;
     hand.pose(squeeze, snap); const edge = calm(standing[shooter]), nervous = firm ? 0 : clamp((squeeze - edge) / (1 - edge)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
     // A mira treme na mão, não na câmera: a burquinha desliza de lado e continua alinhada, a partir do olho, com o rumo do teco.
-    const view = { eye: mix(LOW.eye, HIGH.eye, ease(tall)), back: mix(LOW.back, HIGH.back, ease(tall)), pitch: mix(LOW.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = 1.7 * squeeze;
+    const low = canvas.clientHeight > canvas.clientWidth ? LOW : LOW_WIDE, view = { eye: mix(low.eye, HIGH.eye, ease(tall)), back: mix(low.back, HIGH.back, ease(tall)), pitch: mix(low.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = 1.7 * squeeze;
     wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995; if (phase === 'fly' && now - since < 700) shadows = true;
 
     // Bolinhas: da simulação enquanto há um teco em curso, da partida no resto do tempo

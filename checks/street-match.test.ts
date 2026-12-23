@@ -42,6 +42,21 @@ test('acertou a jogadeira do outro: leva o que ele tirou naquela rodada', () => 
   (m as unknown as { haul: Set<number>[] }).haul[1] = new Set(own.map(b => b.id)); m.who = 0; m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 };
   const before = m.total(0), o = shoot(m, 0, .3); console.log(o); assert.equal(o.stolen, 2); assert.equal(m.total(0), before + 2); assert.equal(o.kind, 'again');
 });
+test('acertou a jogadeira de quem não tirou nada na rodada: não vale, passa a vez', () => {
+  const m = staged([{ x: ring.x, z: ring.z - 20 }]); const old = m.marbles.find(b => b.place === 'bag')!; old.holder = 1; old.won = true; // ganha numa rodada anterior
+  m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 }; const before = m.total(0), o = shoot(m, 0, .3);
+  assert.deepEqual([o.stolen, o.bare, o.kind, m.total(0), m.who], [0, true, 'pass', before, 1]);
+});
+test('empurrou o rival para dentro: ele devolve o que ganhou e volta para a linha; o roubo da rodada fica com quem acertou', () => {
+  let seen = 0;
+  for (let power = .1; power < .5; power += .02) {
+    const m = staged([{ x: ring.x + 20, z: ring.z - 16 }]), own = m.marbles.filter(b => b.place === 'bag').slice(0, 3); own.forEach(b => { b.holder = 1; b.won = true; });
+    (m as unknown as { haul: Set<number>[] }).haul[1] = new Set([own[0].id]); m.rest[1] = { x: ring.x, z: ring.z + ring.radius + 4 }; m.rest[0] = { x: ring.x, z: ring.z + ring.radius + 24 };
+    const mine = m.total(0), his = m.total(1), o = shoot(m, 0, power); if (!o.sunk || o.kind === 'inside' || o.taken) continue; seen++;
+    assert.deepEqual([o.stolen, o.sent, o.returned, o.kind], [1, 2, 0, 'again']); assert.deepEqual([m.total(0), m.total(1), m.inRing.length], [mine + 1, his - 3, 3]); assert.equal(m.rest[1], null); assert.ok(m.rest[0]);
+  }
+  assert.ok(seen, 'nenhuma força empurrou para dentro');
+});
 test('mão encostada no meio-fio sobe, e o teco elevado cai à mesma distância', () => {
   const wall = ARENA.z - ARENA.halfZ + 1.6, out = Math.PI; // de costas para o meio-fio do fundo, jogando para +z
   assert.ok(Math.abs(lift(0, wall, out) - CURB.height) < .01); assert.ok(lift(0, wall, 0) < 1); assert.equal(lift(LINE.x, LINE.z, 0), 0);

@@ -13,15 +13,15 @@ export type Target = { x: number; z: number; radius: number };
 /** Força (m/s na menor e na maior carga), freio da terra (m/s²) e peso da jogadeira em relação a uma burquinha igual e quanto o meio-fio devolve. */
 export type Tuning = { slow: number; fast: number; roll: number; heavy: number; curb: number };
 /**
- * Escolhido por varredura (checks/street-balance.test.ts): o melhor fica perto de 70%. Com tudo, a jogadeira passa por
+ * Escolhido por varredura (checks/street-balance.test.ts): da linha, entre 55% e 75% rende parecido. Com tudo, a jogadeira passa por
  * cima das burquinhas próximas, bate no meio-fio e volta.
  */
-export const TUNING: Tuning = { slow: .85, fast: 8.5, roll: 2.5, heavy: 1, curb: .5 };
+export const TUNING: Tuning = { slow: .85, fast: 9.5, roll: 2.5, heavy: 1, curb: .5 };
 /** Raio (cm) da jogadeira em jogo e dos três tamanhos de burquinha, com a chance de cada um. */
 export const SHOOTER_RADIUS = 1.5, SIZES = [{ radius: 1.1, chance: .3 }, { radius: 1.5, chance: .55 }, { radius: 2.25, chance: .15 }];
 export const TICK = 1 / 240;
 /** De pé: altura (cm) da mão acima da pegada no chão, distância (cm) onde a burquinha cai na menor e na maior força, e tempo de voo (s): o menor e o que cresce por metro. */
-export const STAND = { hand: 76, near: 25, far: 210, time: .09, longer: .085 };
+export const STAND = { hand: 76, near: 25, far: 240, time: .09, longer: .085 };
 /** Massa (kg) por cm³ de raio ao cubo: todas são do mesmo vidro, então o peso acompanha o tamanho. */
 const GLASS = .0105;
 /** Unidades do Rapier por metro, e centímetros por unidade. */
