@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Teco — V0</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <main>
+    <h1>Teco <span>V0</span></h1>
+    <p>Verificação do ambiente de desenvolvimento</p>
+    <canvas id="view" aria-label="Teste de renderização tridimensional"></canvas>
+    <dl>
+      <div><dt>Three.js / WebGL 2</dt><dd id="graphics">Aguardando</dd></div>
+      <div><dt>Rapier / WASM</dt><dd id="physics">Aguardando</dd></div>
+    </dl>
+    <p id="status" role="status">Inicializando…</p>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

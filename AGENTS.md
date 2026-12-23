@@ -1,0 +1,47 @@
+# Teco — continuidade entre Codex e Claude
+
+Este arquivo é a fonte de contexto compartilhada. Leia-o no início de cada sessão e atualize-o quando concluir uma entrega ou deixar trabalho pendente.
+
+## Objetivo
+POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensação de jogar na rua. O proprietário é Vinicius. A direção artística aprovada em 22/12/2026 é a de uma rua brasileira de terra, no fim da tarde, com câmera em primeira pessoa a partir da posição de quem está agachado. A mão fechada repousa de lado no solo, com o indicador dobrado sustentando a burquinha e o polegar pronto para disparar. A imagem conceitual aprovada está na Library do usuário sob o nome Ready to Flick: Brazilian Marble Game.png. Ela é uma referência visual e não um asset do jogo.
+
+## Acordos técnicos
+- Renderização Three.js / GLSL, física Rapier determinística, TypeScript e Vite sobre Node.js. Interface SVG/CSS e sons WebAudio.
+- Construir os visuais por código. Não importar texturas, fotos, modelos, áudio ou outros assets. A animação da mão deve ser tridimensional e mostrar a pegada real.
+- Priorizar fluidez em celular e alternativas de qualidade visual. Suportar retrato e paisagem.
+- Usar a mesma matriz de alturas para malha e colisor. Testar atrito, relevo, pedras, colisões e CCD sob força máxima.
+- Preservar a aparência das bolinhas e o comportamento já aprovado; alterações pontuais com regressões testadas. A V1 é referência histórica; suas bibliotecas e logs antigos não são usados pelo build novo.
+- Manter dependências fixadas e lockfile versionado. Instalar via npm ci; scripts automáticos de instalação desabilitados. Ao mudar dependências, verificar npm audit e, quando possível, assinaturas. Relatar limitações. Sem dados pessoais, credenciais, backend ou assets nesta POC.
+- A Vercel é o destino futuro de deploy. Criar/vincular ou publicar quando necessário por solicitação do usuário.
+
+## Controles decididos
+- Arrastar para mirar, segurar para carregar, soltar para disparar, toque e mouse.
+- Após o teco, jogar de onde a bolinha parou se estiver dentro da área válida; caso contrário, retornar ao ponto inicial.
+- Rosca: depois do disparo, tocar e segurar à esquerda ou à direita para controlar o spin.
+- Quatro estilos: Teco Clássico, Cozinho de Galinha, Punho Firme e Rosca. Cinco tecos por rodada, pontos por alvo retirado, combo e opção de novo seed.
+
+## Como trabalhar em paralelo ou em sequência
+1. Leia este arquivo e confira o git status, a branch atual, o SHA e as mudanças recentes. Nunca sobrescreva alterações de outro agente que não façam parte de sua tarefa.
+2. Se houver trabalho simultâneo, cada agente usa uma branch e um escopo independente (por exemplo, codex/hand e claude/terrain). Evite commits concorrentes no mesmo arquivo. Se houver conflito de escopo, combine com Vinicius antes de integrar.
+3. Registre o que assumiu, o que alterou, como testou e o próximo passo na seção de passagem abaixo. Faça commits pequenos e use PRs para integrar mudanças simultâneas; em sessão sequencial, retome a partir do HEAD confirmado.
+4. Valide build e teste aplicáveis. Não declare que testou celular real sem tê-lo testado. Não promova versões automaticamente além da solicitada.
+5. A última decisão de Vinicius prevalece sobre estas anotações. Proponha mudanças quando necessárias, com a razão e o impacto.
+
+## Estado atual
+| Etapa | Estado |
+| --- | --- |
+| V0 — bootstrap das dependências, auditoria, tela diagnóstica e testes | Implementado localmente e validado |
+| V1 histórica — fonte autoral do protótipo | Preservada em reference/v1/ |
+| Mão 3D — explorar geometria contínua, anatomia e teco | Próxima etapa proposta |
+| Chão, iluminação, bolinhas e cenário | Pendente de evolução |
+| Portabilidade das mecânicas anteriores à base modular | Pendente |
+| Desempenho em dispositivo físico | Pendente |
+| Deploy Vercel | Configuração versionada; ainda não publicado |
+
+## Passagem de trabalho
+### 2026-12-22 — Codex — V0
+- Dependências de runtime: Three.js 0.188.0, Rapier determinístico 0.21.0. Dev: Vite 8.4.5, TypeScript 7.1.2, Playwright 1.66.1, tipos Three.js 0.188.0.
+- Build e npm ci concluídos com Node 24.24.0 e npm 11.21.3. Auditoria retornou zero vulnerabilidades conhecidas, incluindo transitivas. Assinaturas de 29 pacotes instalados verificadas e 14 atestações verificadas.
+- Dois smoke tests de WebGL 2, inicialização WASM e colisão com chão plano passaram em Chromium 133 local, nos tamanhos 393×852 e 852×393. Download do Chromium padrão do Playwright bloqueado por HTTP 403; foi usado navegador isolado já disponível no ambiente, apenas contra localhost. Nenhuma validação de FPS ou qualidade gráfica da V2 foi feita.
+- Maior bundle produzido ~4,91 MB (~1,81 MB gzip), devido também ao WASM incorporado. Futuramente medir e dividir carregamento quando necessário.
+- Esta entrega deliberadamente não desenvolveu a V2. Próxima tarefa a combinar: protótipo isolado da mão 3D, guiado pela referência aprovada. Atualizar este registro ao avançar.

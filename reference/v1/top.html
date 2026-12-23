@@ -1,0 +1,83 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Teco • Bolinha de gude 3D — v1</title>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+html,body{width:100%;height:100%;overflow:hidden;margin:0;background:#34231e;color:#fff9e7;font:600 14px system-ui,sans-serif}
+#view,.shade,#loading,#end{position:absolute;inset:0;width:100%;height:100%}
+.shade{pointer-events:none;background:linear-gradient(180deg,#29190d60,transparent 17%,transparent 66%,#25120a80),radial-gradient(ellipse at center,transparent 48%,#32130036)}
+button{background:none;color:inherit;font:inherit;border:none;cursor:pointer;padding:0;outline-offset:3px}
+button:hover{filter:brightness(1.13)}button:active{transform:scale(.97)}
+svg{height:21px;width:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+header{position:absolute;left:max(4%,env(safe-area-inset-left));right:max(4%,env(safe-area-inset-right));top:max(4%,env(safe-area-inset-top));display:flex;align-items:center;gap:12px;pointer-events:none;text-shadow:0 1px 5px #46220680}
+.group{display:flex;align-items:center;gap:17px;background:#211d18d9;border:1px solid #fff2bd47;border-radius:18px;padding:11px 17px;box-shadow:0 4px 16px #2e180b1c}
+.tag{display:block;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1.9px;color:#ffe5b1}
+#score{font-size:23px;line-height:1.15;font-weight:850;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+#count{letter-spacing:1px}
+#pips{display:flex;gap:6px;margin-top:7px}
+#pips i{display:block;width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 33% 24%,#fff8d9 0 9%,#ffcc58 20%,#eda332 68%,#ffce78 90%);box-shadow:0 1px 2px #0008}
+#pips .used{background:#ffffff1c;box-shadow:inset 0 0 0 1px #ffffff38}
+.points{padding-left:16px;border-left:1px solid #fff4c639;min-width:63px}
+.tools{margin-left:auto;pointer-events:auto;gap:6px;display:flex;align-items:center}
+.tools button{display:flex;align-items:center;justify-content:center;gap:9px;background:#211d18cd;border:1px solid #fff2bd47;border-radius:15px;height:44px;min-width:44px}
+#new{padding:0 14px}#new b{text-align:left;line-height:1.2;font-variant-numeric:tabular-nums}#new small{font-size:9px;letter-spacing:1.3px;color:#ffe5b1;display:block}
+#debug{position:absolute;top:calc(max(4%,env(safe-area-inset-top)) + 66px);right:4%;border-radius:10px;background:#171b18da;line-height:1.65;padding:10px 16px;font:13px/1.65 monospace;white-space:pre;pointer-events:none}
+footer{position:absolute;bottom:max(4%,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:13px;pointer-events:none;width:100%}
+#hint{font-size:clamp(12px,1.45vw,15px);text-shadow:0 1px 5px #361606,0 0 11px #361606;font-weight:700;text-align:center}
+#styles{display:flex;align-items:stretch;background:#211d19ed;gap:4px;border-radius:21px;padding:6px;border:1px solid #ffefb94a;box-shadow:0 7px 26px #391d0f47;pointer-events:auto;max-width:96%}
+#styles button{padding:0 18px;height:53px;display:flex;align-items:center;gap:10px;border-radius:15px;text-align:left;line-height:1.14;font-weight:700;font-size:14px;white-space:nowrap}
+#styles svg{width:26px;height:26px;stroke-width:1.65;color:#f9cf86}
+#styles button[aria-pressed=true],#end #again{background:#ffcc58;color:#2e2114;box-shadow:inset 0 1px 1px #fff4b3}
+#styles button[aria-pressed=true] svg{color:#342413}
+#styles button:disabled{cursor:default}
+#bar{width:min(230px,53vw);height:9px;border:2px solid #292116;background:#251a15b3;border-radius:8px;overflow:hidden;display:none}
+#fill{height:100%;width:100%;background:linear-gradient(90deg,#92f4bc,#ffd04e 72%,#ff7030);transform-origin:left}
+#message{position:absolute;top:26%;left:50%;transform:translateX(-50%);font-weight:900;font-size:clamp(22px,4.2vw,48px);color:#ffffec;text-shadow:0 2px 0 #6b300b,0 3px 12px #4c2605;pointer-events:none;white-space:nowrap}
+#loading,#end{display:grid;place-items:center;text-align:center;background:#19151191}
+.card{padding:28px 36px;background:#251f19f7;border:1px solid #fff2bd47;border-radius:24px}
+.card strong{font-size:46px;display:block;color:#ffce5e;letter-spacing:-2px}
+.card p{margin:8px 0 20px}
+.card button{padding:14px 22px;border-radius:13px}
+[hidden]{display:none!important}
+@media(max-width:700px){
+ header{gap:4px;top:max(2.5%,env(safe-area-inset-top));left:3%;right:3%}.group{padding:9px 11px;gap:11px;border-radius:14px}.points{padding-left:10px;min-width:43px}
+ #pips{gap:4px}#pips i{width:11px;height:11px}#score{font-size:19px}.tag{font-size:9px;letter-spacing:1.2px}.tools{gap:4px}.tools button{height:39px;min-width:36px;border-radius:12px}#new{padding:0 8px;gap:5px;font-size:12px}#new small{font-size:8px}svg{width:18px;height:18px}
+ #styles{width:min(96%,435px);padding:5px;border-radius:18px;gap:2px}
+ #styles button{height:69px;flex:1;padding:0 1px;flex-direction:column;gap:4px;justify-content:center;text-align:center;font-size:clamp(10px,3vw,12px);border-radius:13px}
+ #styles svg{width:22px;height:22px}
+ #styles span{white-space:normal;max-width:72px;min-height:2.25em;display:grid;place-items:center}
+ footer{bottom:max(2.6%,env(safe-area-inset-bottom));gap:11px}
+}
+@media(max-height:530px){
+ header{top:3%}.group{padding:6px 12px;gap:9px;border-radius:12px}.points{padding-left:9px;min-width:40px}#pips{margin-top:4px}#pips i{width:11px;height:11px}#score{font-size:17px}.tag{font-size:9px}.tools button{height:38px;min-width:38px}
+ footer{gap:6px;bottom:3%}#styles{padding:4px;border-radius:15px;width:auto}#styles button{height:38px;padding:0 10px;gap:6px;flex-direction:row;font-size:12px;border-radius:11px}#styles svg{height:20px;width:20px}#styles span{max-width:none;white-space:nowrap;min-height:0}
+ #debug{top:16%}#hint{font-size:12px}
+}
+@media(max-width:575px) and (max-height:530px){#styles button{padding:0 7px;font-size:11px}#styles svg{display:none}}
+</style></head>
+<body>
+<canvas id="view" aria-label="Rua de terra em 3D. Arraste para mirar, segure e solte para dar o teco."></canvas>
+<div class="shade"></div>
+<header>
+ <div class="group"><div><span class="tag">Teco <span id="count">1 / 5</span></span><div id="pips"><i></i><i></i><i></i><i></i><i></i></div></div><div class="points"><span class="tag">Pontos</span><div id="score">0</div></div></div>
+ <div class="tools">
+ <button id="new" title="Novo terreno" aria-label="Novo terreno"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1.8 7M20 4v6h-6"/></svg><b><small>SEED</small><span id="seed">3815</span></b></button>
+ <button id="sound" title="Som" aria-label="Som" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5z"/><path id="waves" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+ <button id="stats" title="Debug" aria-label="Painel de debug" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 4v16h18M7 16v-5m5 5V5m5 11V8"/></svg></button>
+ </div>
+</header>
+<div id="debug" hidden></div>
+<div id="message"></div>
+<footer>
+ <div id="bar"><div id="fill"></div></div>
+ <div id="hint">Arraste para mirar · Segure e solte para o teco</div>
+ <div id="styles">
+ <button aria-pressed="true"><svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="9"/><circle cx="14" cy="14" r="3"/><path d="M14 1v5m0 16v5M1 14h5m16 0h5"/></svg><span>Teco Clássico</span></button>
+ <button aria-pressed="false"><svg viewBox="0 0 28 28"><path d="m16 2-12 14h9l-2 10 13-15h-10z"/></svg><span>Cozinho de Galinha</span></button>
+ <button aria-pressed="false"><svg viewBox="0 0 28 28"><path d="M4 15V9a2.5 2.5 0 0 1 5 0V6a2.5 2.5 0 0 1 5 0v1a2.5 2.5 0 0 1 5 0v2a2.5 2.5 0 0 1 5 0v7l-4 8H9l-5-9ZM9 9v4m5-6v6m5-4v4M5 12l7 2q3 1 1 4H9"/></svg><span>Punho Firme</span></button>
+ <button aria-pressed="false"><svg viewBox="0 0 28 28"><path d="M3 22C19 26 28 15 22 7 16-1 2 5 6 14q3 6 10 2m-6-4 7 4-4 6"/></svg><span>Rosca</span></button>
+ </div>
+</footer>
+<div id="end" hidden><div class="card"><div class="tag">Fim da rodada</div><strong id="total"></strong><p id="summary"></p><button id="again">Jogar de novo</button><button id="other">Novo terreno</button></div></div>
+<div id="loading">Preparando o terreno…</div>
+<script>function fail(e){const d=document.getElementById('loading');d.hidden=false;d.textContent='Falha ao abrir o jogo. '+(e.message||e)+' • Use um navegador com WebGL 2.'}window.addEventListener('error',e=>fail(e.error||e))</script>
