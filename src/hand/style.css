@@ -1,0 +1,18 @@
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#392f24;color:#fff4dc;font:600 14px system-ui,sans-serif;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+header{position:absolute;top:0;left:0;right:0;padding:max(14px,env(safe-area-inset-top)) 4vw 18px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:linear-gradient(#22170cb8,transparent);pointer-events:none}
+header a{pointer-events:auto;color:#fff4dc;text-decoration:none;font-weight:900;letter-spacing:2px}
+header span{font-size:10px;letter-spacing:1.5px;color:#ffdfac;text-align:center}
+button{border:1px solid #f6d7a84d;border-radius:14px;background:#211911dc;cursor:pointer;color:#fff0d2;font:inherit;pointer-events:auto;min-height:44px;padding:8px 15px}
+button:focus-visible{outline:2px solid #ffd471}button:active{filter:brightness(1.2)}
+footer{position:absolute;bottom:max(4vh,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(90vw,420px);display:grid;gap:10px}
+.power{background:#221b15df;border:1px solid #f6d7a84d;border-radius:16px;padding:10px 12px;display:flex;align-items:center;gap:12px;font-size:13px}
+.track{height:11px;flex:1;background:#15110b;border:1px solid #f0c57f55;border-radius:8px;overflow:hidden}
+.track i{display:block;width:0%;height:100%;background:linear-gradient(90deg,#edb94d,#ffdc7c)}
+#charge-value{font-variant-numeric:tabular-nums;min-width:37px;text-align:right}
+.controls{display:flex;gap:8px}
+#flick{flex:1;background:#ffcc69;color:#302315;font-weight:800}#reset{min-width:56px;font-size:22px}
+#loading{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#201b14ee;padding:15px 24px;border-radius:14px;text-align:center}
+#loading[data-result=ok]{display:none}
+@media(max-height:480px){footer{left:4vw;bottom:4vh;transform:none;width:min(32vw,310px);gap:5px}.power{gap:8px;padding:8px}header span{font-size:9px}.controls button{min-height:40px}}

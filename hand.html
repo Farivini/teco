@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><title>Teco V0.2 — estudo da mão</title><link rel="stylesheet" href="/src/hand/style.css"></head>
+<body>
+  <canvas id="hand-view" aria-label="Mão 3D segurando uma burquinha. Segure para carregar e solte para lançar."></canvas>
+  <header><a href="/" aria-label="Voltar ao diagnóstico inicial">‹ &nbsp; TECO</a><span>MÃO V0.2</span><button id="view-toggle" type="button">Ver de lado</button></header>
+  <div id="loading" role="status">Preparando a mão 3D…</div>
+  <footer><div class="power"><span>Clássico</span><div class="track"><i id="power"></i></div><span id="charge-value">0%</span></div><div class="controls"><button id="reset" type="button" aria-label="Reiniciar teco">↻</button><button id="flick" type="button">Segure e solte</button></div></footer>
+  <script type="module" src="/src/hand/demo.ts"></script>
+</body>
+</html>
