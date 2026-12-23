@@ -3,15 +3,16 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { ARENA, CURB, height, lift, room } from '../src/street/field.ts';
 import { BAG, Match, type Outcome } from '../src/street/match.ts';
+import { CALM, FULL, sway, SWAY } from '../src/street/nerve.ts';
 import { dice, GRIP, Round, SHOOTER_RADIUS, type Ring } from '../src/street/round.ts';
 
 await RAPIER.init();
 const ring: Ring = { x: -1.2, z: -65, radius: 28 };
-const shoot = (m: Match, angle: number, power: number) => { const r = m.fire(angle, power); while (r.running) r.step(); return m.settle(); };
+const shoot = (m: Match, angle: number, power: number, firm = false) => { const r = m.fire(angle, power, firm); while (r.running) r.step(); return m.settle(); };
 /** Mira uma das três mais próximas, com erro humano. */
 function bot(m: Match, random: () => number) {
   const s = m.spot(), near = m.inRing.map(t => ({ t, d: Math.hypot(t.x - s.x, t.z - s.z) })).sort((a, b) => a.d - b.d), { t } = near[Math.floor(random() * Math.min(3, near.length))];
-  return shoot(m, Math.atan2(t.x - s.x, s.z - t.z) + (random() + random() + random() - 1.5) * .05, .5 + .3 * random());
+  return shoot(m, Math.atan2(t.x - s.x, s.z - t.z) + (random() + random() + random() - 1.5) * .05, m.canFirm ? 1 : .5 + .3 * random(), m.canFirm);
 }
 /** Prepara a vez do jogador 0 sem tira-início, com burquinhas onde o teste quiser. */
 function staged(place: { x: number; z: number }[], own = 0) {
@@ -46,16 +47,34 @@ test('mão encostada no meio-fio sobe, e o teco elevado cai à mesma distância'
   const land = (x: number, z: number, angle: number, up: number) => { const from = { x, y: GRIP + height(x, z) + up, z }, r = new Round(from, SHOOTER_RADIUS, [{ x: 80, z: 15, radius: 1.5 }], ring); r.fire(from, angle, .5); while (r.running && r.position(0).y - height(r.position(0).x, r.position(0).z) > SHOOTER_RADIUS + .15) r.step(); const p = r.position(0); r.free(); return Math.hypot(p.x - x, p.z - z); };
   const low = land(0, wall, out, 0), high = land(0, wall, out, CURB.height); console.log({ rasteiro: +low.toFixed(1), elevado: +high.toFixed(1) }); assert.ok(Math.abs(low - high) < 6);
 });
+test('Mão Firme do meio-fio não quica por cima das bolinhas', () => {
+  for (const x of [-20, 15]) for (const power of [.7, 1]) {
+    const peak = (firm: boolean) => { const m = staged([{ x: ring.x, z: ring.z }]); m.rest[0] = { x, z: ARENA.z - ARENA.halfZ + 2 }; m.focus[0] = 3; const r = m.fire(Math.PI, power, firm); let top = 0, landed = false; while (r.running) { r.step(); const p = r.position(0), above = p.y - height(p.x, p.z) - SHOOTER_RADIUS; if (above < .1) landed = true; if (landed && p.z < ring.z) top = Math.max(top, above); } assert.ok(landed); return top; };
+    const firm = peak(true), plain = peak(false); assert.ok(firm < plain + 1, `x ${x} força ${power}: quicou ${firm.toFixed(1)} cm, comum ${plain.toFixed(1)}`);
+  }
+});
+test('tremor: nenhum até 75%, cresce depois, limitado e repetível', () => {
+  const peak = (p: number) => Math.max(...Array.from({ length: 400 }, (_, i) => Math.abs(sway(p, i / 100))));
+  assert.equal(peak(CALM), 0); assert.ok(peak(.85) > 0 && peak(.85) < peak(1)); assert.ok(peak(1) <= SWAY); assert.equal(sway(.9, 1.23), sway(.9, 1.23));
+  assert.ok(Array.from({ length: 200 }, (_, i) => sway(1, i / 100)).filter((v, i, a) => i && Math.sign(v) !== Math.sign(a[i - 1])).length >= 4, 'precisa passar pelo centro várias vezes para dar chance de acertar o momento');
+});
+test('Mão Firme: enche com acertos, só vale cheia, gasta ao usar; errar e parar dentro cobram', () => {
+  const m = staged([{ x: -2, z: ring.z - 14 }, { x: ring.x + 14, z: ring.z }]);
+  m.focus[0] = 2; assert.equal(m.canFirm, false); m.fire(1.2, .5, true); assert.equal(m.log.at(-1)!.firm, undefined); while (m.round!.running) m.round!.step();
+  assert.equal(m.settle().kind, 'pass'); assert.equal(m.focus[0], 1);
+  const n = staged([{ x: ring.x + 14, z: ring.z - 8 }]); n.focus[0] = 3; assert.ok(n.canFirm); assert.equal(shoot(n, -.2, .12).kind, 'inside'); assert.equal(n.focus[0], 0);
+  const f = staged([{ x: ring.x + 14, z: ring.z - 8 }]); f.focus[0] = 3; shoot(f, 1.2, 1, true); assert.equal(f.focus[0], 0); assert.equal(f.log[0].firm, true);
+});
 test('partidas inteiras: terminam, conservam as burquinhas e podem ser refeitas só com semente e tecos', () => {
-  const shots: number[] = []; let raised = 0;
+  let used = 0; const shots: number[] = []; let raised = 0, charged = 0;
   for (let g = 0; g < 24; g++) {
     const m = new Match(100 + g, g % 2 ? 4 : 3, ring), random = dice(g + 1); let n = 0;
     while (m.phase !== 'end' && n++ < 220) {
-      const o = bot(m, random); assert.equal(m.marbles.length, BAG * 2); assert.equal(m.inRing.length + m.total(0) + m.total(1), BAG * 2);
+      const o = bot(m, random); if (o.ready) charged++; for (const f of m.focus) assert.ok(f >= 0 && f <= FULL); assert.equal(m.marbles.length, BAG * 2); assert.equal(m.inRing.length + m.total(0) + m.total(1), BAG * 2);
       for (const b of m.inRing) assert.ok(Math.hypot(b.x - ring.x, b.z - ring.z) <= ring.radius + b.radius + .01); m.rest.forEach(r => { if (r) { assert.ok(room(r.x, r.z) > .8); if (lift(r.x, r.z, Math.atan2(ring.x - r.x, r.z - ring.z)) > 1) raised++; } }); if (o.kind === 'inside') assert.equal(m.rest[o.who], null);
     }
-    assert.equal(m.phase, 'end', `partida ${g} não terminou`); shots.push(n);
-    if (g < 4) { const again = new Match(m.seed, m.stake, ring); m.log.forEach(s => shoot(again, s.angle, s.power)); assert.equal(JSON.stringify(again.marbles), JSON.stringify(m.marbles)); }
+    used += m.log.filter(s => s.firm).length; assert.equal(m.phase, 'end', `partida ${g} não terminou`); shots.push(n);
+    if (g < 4) { const again = new Match(m.seed, m.stake, ring); m.log.forEach(s => shoot(again, s.angle, s.power, s.firm)); assert.equal(JSON.stringify(again.marbles), JSON.stringify(m.marbles)); }
   }
-  shots.sort((a, b) => a - b); console.log({ tecos: `${shots[0]}–${shots.at(-1)}`, mediana: shots[12], elevados: raised });
+  shots.sort((a, b) => a - b); console.log({ tecos: `${shots[0]}–${shots.at(-1)}`, mediana: shots[12], elevados: raised, barrasCheias: charged, especiaisUsados: used });
 });

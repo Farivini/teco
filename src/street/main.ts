@@ -10,6 +10,7 @@ import { BAG, Match, type Outcome } from './match.ts';
 import { nailMaterial, skinMaterial } from './skin.ts';
 import { createScenery } from './scenery.ts';
 import { GRIP, SHOOTER_RADIUS, TICK, type Round } from './round.ts';
+import { CALM, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
 import { EYE, PITCH, REF_FOV } from './view.ts';
 
@@ -60,6 +61,8 @@ async function run() {
   type Phase = 'menu' | 'pass' | 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'result' | 'return' | 'end';
   let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9), match = new Match(seed, 3, RING), round: Round | undefined, last: Outcome | undefined;
   let phase: Phase = 'menu', resume: Phase | null = null, origin = { x: 0, y: 0, z: 0 };
+  /** `angle` é onde o jogador mira; `shake` é o tremor somado agora. O teco sai na soma dos dois. */
+  let shake = 0, firm = false, gentle = 1;
   let angle = 0, yaw = 0, base = 0, press = 0, pressAngle = 0, downX = 0, power = 0, since = 0, before = 0, acc = 0, pointer: number | null = null, dirty = true, shadows = true, clearAt = 0, ratio = 1;
   const follow = new THREE.Vector3(), message = (text: string, ms = 1000) => { $('message').textContent = text; clearAt = performance.now() + ms; };
   const plural = (n: number) => `${n} ${n === 1 ? 'burquinha' : 'burquinhas'}`;
@@ -68,6 +71,8 @@ async function run() {
   function hud() {
     dirty = true; const playing = phase !== 'menu' || !!resume;
     $('name').textContent = NAMES[match.who]; $('turn').dataset.player = String(match.who); $('t0').textContent = String(match.total(0)); $('t1').textContent = String(match.total(1));
+    match.focus.forEach((v, p) => { const bar = $(`f${p}`); bar.setAttribute('aria-label', `Mão Firme: ${v} de ${FULL}`); [...bar.children].forEach((d, i) => d.classList.toggle('on', i < v)); });
+    const offer = match.canFirm && (phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'return'); if (!offer && phase !== 'fly') firm = false; $('firm').hidden = !offer; $('firm').setAttribute('aria-pressed', String(firm)); $('force').classList.toggle('firm', firm);
     document.body.classList.toggle('idle', !playing); $('hint').style.opacity = phase === 'aim' && match.log.length < 2 ? '1' : '0';
     Object.assign(loading.dataset, { phase, who: String(match.who), stage: match.phase, shots: String(match.log.length), ring: String(match.inRing.length), totals: `${match.total(0)}-${match.total(1)}`, last: last?.kind ?? '' });
   }
@@ -76,13 +81,16 @@ async function run() {
   /** Coloca a mão e a câmera atrás da jogadeira da vez, voltadas para o meio do círculo. */
   function turn() {
     const s = match.spot(), toRing = Math.atan2(RING.x - s.x, s.z - RING.z), line = !match.rest[match.who];
-    base = line ? 0 : toRing; yaw = base; angle = toRing; power = 0; pointer = null; shadows = true; follow.z = 0; gauge(); raise();
+    base = line ? 0 : toRing; yaw = base; angle = toRing; power = 0; shake = 0; firm = false; pointer = null; shadows = true; follow.z = 0; gauge(); raise();
   }
   /** O punho sobe quando há meio-fio ou outra bolinha embaixo dele; depende da direção da mira. */
-  function raise() { const f = match.from(angle); origin.x = f.x; origin.z = f.z; origin.y = f.y - GRIP; }
+  function raise() { const f = match.from(angle + shake); origin.x = f.x; origin.z = f.z; origin.y = f.y - GRIP; }
   function start(stake: number) {
-    match = new Match(seed++, stake, RING); round = undefined; last = undefined; resume = null; balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
-    handOver('Tira-início: jogue de trás da linha. Começa quem tirar mais do círculo. Se ninguém tirar, quem chegar mais perto.');
+    // Nas duas primeiras partidas do aparelho a mão treme pela metade; o cartão avisa.
+    let played = 9; try { played = Number(localStorage.getItem('teco.partidas') ?? 0); localStorage.setItem('teco.partidas', String(played + 1)); } catch { /* sem armazenamento */ }
+    gentle = played < 2 ? .5 : 1;
+    match = new Match(seed++, stake, RING); round = undefined; last = undefined; resume = null; wiped = false; balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
+    handOver('Tira-início: jogue de trás da linha. Começa quem tirar mais do círculo. Se ninguém tirar, quem chegar mais perto.' + (gentle < 1 ? ' Primeiras partidas: a mão treme menos com força demais.' : ''));
   }
   function handOver(text: string) {
     phase = 'pass'; $('who').textContent = NAMES[match.who]; $('pass').dataset.player = String(match.who); $('why').textContent = text; show('pass'); $('go').focus({ preventScroll: true }); hud();
@@ -90,11 +98,14 @@ async function run() {
   function menu() {
     if (!['aim', 'pass', 'end'].includes(phase)) return; resume = phase === 'end' ? null : phase; phase = 'menu'; $('resume').hidden = !resume; show('menu'); hud();
   }
+  /** O rival perdeu a barra durante esta vez: ele fica sabendo ao receber o celular. */
+  let wiped = false;
   function report(o: Outcome) {
+    wiped ||= o.broke;
     if (o.kind === 'order') return message(o.taken ? `Tirou ${o.taken}!` : 'Não tirou nenhuma', 1500);
     if (o.kind === 'inside') return message(o.returned ? `Parou dentro: devolve ${o.returned}` : 'Parou dentro', 1900);
     if (o.kind === 'pass') return message('Não tirou nenhuma', 1300);
-    message([o.taken && `+${o.taken}`, o.stolen && `Levou ${o.stolen} do rival!`].filter(Boolean).join('  ') + (o.kind === 'again' ? '  Joga de novo' : ''), 1600);
+    message([o.taken && `+${o.taken}`, o.stolen && `Levou ${o.stolen} do rival!`].filter(Boolean).join('  ') + (o.ready ? '  Mão Firme pronta!' : o.kind === 'again' ? '  Joga de novo' : ''), 1600);
   }
   function advance(o: Outcome) {
     if (o.kind === 'end') {
@@ -105,7 +116,8 @@ async function run() {
     if (o.kind === 'again') { phase = 'return'; since = performance.now(); return hud(); }
     if (o.kind === 'order') return handOver(o.first === undefined ? 'Sua vez no tira-início. Jogue de trás da linha.' : `Você começa: ${o.more ? 'tirou mais do círculo' : 'chegou mais perto'}. Tirou e saiu do círculo, joga de novo.`);
     const rival = NAMES[o.who], where = match.rest[match.who] ? 'Você joga de onde sua jogadeira parou.' : 'Você joga de trás da linha.';
-    handOver(`${o.kind === 'inside' ? `${rival} parou dentro${o.returned ? ` e devolveu ${plural(o.returned)}` : ''}.` : `${rival} não tirou nenhuma.`} ${where}`);
+    const lost = wiped ? ' Sua Mão Firme zerou: o outro tirou duas na mesma vez.' : ''; wiped = false;
+    handOver(`${o.kind === 'inside' ? `${rival} parou dentro${o.returned ? ` e devolveu ${plural(o.returned)}` : ''}.` : `${rival} não tirou nenhuma.`} ${where}${lost}`);
   }
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
@@ -114,14 +126,16 @@ async function run() {
   function aimBy(e: PointerEvent) { const dx = (e.clientX - downX) / Math.min(innerWidth, 900); angle = limit(pressAngle + dx * (.55 + Math.abs(dx) * 1.3)); raise(); }
   const charged = (now: number) => clamp((now - press) / 1100);
   function begin() { sound.wake(); phase = 'charge'; press = performance.now(); pressAngle = angle; power = 0; hud(); }
-  function shoot() { power = Math.max(.05, charged(performance.now())); phase = 'flick'; since = performance.now(); gauge(); hud(); }
+  function tremor(now: number) { shake = firm ? 0 : sway(power, (now - press) / 1000, gentle); raise(); }
+  function shoot() { power = Math.max(.05, charged(performance.now())); tremor(performance.now()); phase = 'flick'; since = performance.now(); gauge(); hud(); }
   canvas.addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; pointer = e.pointerId; canvas.setPointerCapture(pointer); downX = e.clientX; begin(); });
   canvas.addEventListener('pointermove', e => { if (pointer === e.pointerId && phase === 'charge') { aimBy(e); dirty = true; } });
   canvas.addEventListener('pointerup', e => { if (pointer !== e.pointerId) return; pointer = null; if (phase === 'charge') { aimBy(e); shoot(); } });
-  const cancel = () => { pointer = null; if (phase === 'charge') { phase = 'aim'; angle = pressAngle; raise(); power = 0; gauge(); hud(); shadows = true; } };
+  const cancel = () => { pointer = null; if (phase === 'charge') { phase = 'aim'; angle = pressAngle; shake = 0; raise(); power = 0; gauge(); hud(); shadows = true; } };
   canvas.addEventListener('pointercancel', cancel); canvas.addEventListener('lostpointercapture', e => { if (pointer === e.pointerId) cancel(); }); addEventListener('blur', cancel);
   addEventListener('keydown', e => { if (e.target instanceof HTMLButtonElement) return; if (e.key === ' ' && !e.repeat && phase === 'aim') { e.preventDefault(); begin(); } if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (phase === 'aim' || phase === 'charge')) { angle = limit(angle + (e.key === 'ArrowLeft' ? -.02 : .02)); raise(); dirty = true; } });
   addEventListener('keyup', e => { if (e.key === ' ' && phase === 'charge' && pointer === null) { e.preventDefault(); shoot(); } });
+  $('firm').onclick = () => { if (!match.canFirm || phase !== 'aim') return; firm = !firm; $('firm').blur(); hud(); };
   $('reset').onclick = menu; $('sound').onclick = () => $('sound').setAttribute('aria-pressed', String(sound.toggle()));
   document.querySelectorAll<HTMLButtonElement>('[data-stake]').forEach(b => b.onclick = () => start(Number(b.dataset.stake)));
   $('go').onclick = () => { if (phase !== 'pass') return; (document.activeElement as HTMLElement | null)?.blur(); show(null); phase = 'return'; since = performance.now(); hud(); };
@@ -132,10 +146,10 @@ async function run() {
   /** Giro de cada bolinha quando o teco começou: a simulação parte sempre do zero. */
   const spin = balls.map(() => new THREE.Quaternion());
   function update(now: number, dt: number) {
-    if (phase === 'charge') { power = charged(now); gauge(); dirty = shadows = true; }
+    if (phase === 'charge') { power = charged(now); tremor(now); gauge(); dirty = shadows = true; }
     else if (phase === 'flick') {
       dirty = shadows = true;
-      if (now - since > 55) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle, power); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
+      if (now - since > 55) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'fly' && round) {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
       for (const h of round.hits.splice(0)) if (h.type === 'glass') sound.glass(h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (match.ids[h.id] >= PLAYERS.length) sound.goal(h.count);
@@ -157,9 +171,9 @@ async function run() {
     // 0 = mirando, 1 = acompanhando a burquinha
     const travel = aiming ? 0 : phase === 'return' ? 1 - ease(clamp((now - since) / 620)) : phase === 'fly' ? ease(clamp((now - since) / 620)) : 1;
     const away = phase === 'fly' ? ease(clamp((now - since - 150) / 330)) : travel;
-    rig.position.set(origin.x, origin.y, origin.z); rig.rotation.y = -yaw; wrist.rotation.y = -(angle - yaw) * .55;
+    rig.position.set(origin.x, origin.y, origin.z); rig.rotation.y = -yaw; wrist.rotation.y = -(angle - yaw) * .55 - shake;
     const snap = phase === 'fly' ? Math.min(1, (now - since) / 45) * (1 - ease(clamp((now - since - 120) / 300))) : 0, squeeze = phase === 'charge' ? power : phase === 'flick' ? power * (1 - clamp((now - since) / 55)) : 0;
-    hand.pose(squeeze, snap); const tremble = squeeze * .035 * Math.sin(now * .046);
+    hand.pose(squeeze, snap); const nervous = firm ? 0 : clamp((squeeze - CALM) / (1 - CALM)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
     wrist.position.set(9 * away + tremble, -4.5 * away, 20 * away + .55 * squeeze); hand.root.visible = away < .995; if (phase === 'fly' && now - since < 700) shadows = true;
 
     // Bolinhas: da simulação enquanto há um teco em curso, da partida no resto do tempo
@@ -180,7 +194,7 @@ async function run() {
     let used = 0; for (const { mesh, glow } of balls) if (mesh.visible) { const p = mesh.position; shared.marbles.value[used].set(p.x, p.y, p.z, mesh.scale.x); shared.glass.value[used++].copy(glow); } shared.marbleCount.value = used;
 
     // Linha de mira: pontos no chão até perto da primeira bolinha
-    const guide = phase === 'aim' || phase === 'charge', sin = Math.sin(angle), cos = Math.cos(angle); let hit = 34;
+    const guide = phase === 'aim' || phase === 'charge', sin = Math.sin(angle + shake), cos = Math.cos(angle + shake); let hit = 34;
     if (guide) for (const o of match.others()) { const dx = o.x - origin.x, dz = origin.z - o.z, along = dx * sin + dz * cos, side = Math.abs(dx * cos - dz * sin); if (side < o.radius + SHOOTER_RADIUS && along > 0) hit = Math.min(hit, along - o.radius); }
     dots.forEach((d, i) => { const t = 3.4 + Math.max(1, hit - 5.2) * (i + .3) / dots.length, x = origin.x + sin * t, z = origin.z - cos * t; d.visible = guide && room(x, z) > .6; d.position.set(x, height(x, z) + .14, z); d.scale.setScalar(.62 + .55 * Math.min(1, i / 3)); });
     // Câmera

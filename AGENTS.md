@@ -34,7 +34,7 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 | V1 histórica — fonte autoral do protótipo | Preservada em reference/v1/ |
 | Mão 3D — protótipo isolado (`/hand.html`) | V0.2 preservada como baseline |
 | Cena completa e rodada (`/rua.html`) — mão nova, chão, luz, vidro, cenário, HUD | V0.3 na `main`; mão aprovada por Vinicius em 23/12/2026 |
-| Mecânicas da V1 | Clássico, mira, carga, colisão, pontos, combo e cinco tecos portados. Substituídas pela partida em turnos de Vinicius, com relevo, pedras e meio-fio (branch de Claude). Pendentes: tremor e Mão Firme, Cozinho de Galinha, Punho Firme, Rosca, convite por link |
+| Mecânicas da V1 | Clássico, mira, carga, colisão, pontos, combo e cinco tecos portados. Substituídas pela partida em turnos de Vinicius, com relevo, pedras e meio-fio (branch de Claude). Tremor e Mão Firme prontos. Pendentes: novo controle de mira e força, Cozinho de Galinha, Punho Firme, Rosca, convite por link |
 | Desempenho em dispositivo físico | Vinicius relatou que a V0.3 roda liso no celular dele; modelo, FPS e tempo de carregamento não medidos |
 | Deploy Vercel | Projeto Teco criado, estudo da mão publicado para avaliação |
 
@@ -164,3 +164,22 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 **Validação:** 22 testes de física e regras, com 24 partidas completas de 3 ou 4 burquinhas jogadas por robôs (mediana de 29 tecos, de 6 a 101); 7 de navegador. Custo por quadro cerca de 6% acima da V0.3 em renderização por software, no mesmo ambiente. O chão precisa ser desenhado depois do resto (`renderOrder`): sem isso eram 31%. **Não testado em celular físico.**
 
 **Próximo:** etapa 4, tremor visível acima de ~75% de força e especial Mão Firme.
+
+### 2026-12-23 — Claude — etapa 4 (tremor e Mão Firme)
+**Decidido por Vinicius:** etapa 3 levada para a `main` (`b919267`); seguir com a etapa 4; pesquisar em paralelo um controle melhor. Queixas dele: a mão gira pouco (hoje ±54° em torno do círculo), o que atrapalha caçar a jogadeira rival; encostar na tela já carrega a força; e não dá para diminuir a força.
+
+**Feito:**
+- `src/street/nerve.ts`: acima de 75% de força a mira balança, até ±3,4° com força total. Não há sorteio: a linha de mira acompanha, e o teco sai para onde ela aponta ao soltar. Nas duas primeiras partidas do aparelho treme pela metade, com aviso. O contador fica em `localStorage` (`teco.partidas`).
+- Mão Firme: três tecos certeiros enchem a barra. Errar tira um ponto, parar dentro zera, e tirar duas ou mais na mesma vez zera a do rival. O teco especial não treme, sai rasteiro (toca o chão a 12 cm; do meio-fio sai como um teco comum, senão quicava a 7 cm e passava por cima das bolinhas) e a jogadeira pesa 3 vezes mais. Usar gasta a barra, mesmo errando.
+- `Shot.firm` entra no `log`, e a mira gravada já inclui o tremor: a partida continua refazível por semente e tecos.
+- Em 100 primeiros tecos com mira de erro pequeno: Mão Firme com força total tira 159 burquinhas, contra 127 do teco comum a 70%. As simulações de força não incluem o tremor.
+
+**Validação:** 26 testes de física e regras e 8 de navegador. **Não testado em celular físico.** Observado: um grupo de pedrinhas dentro do círculo, perto de x=-2, z=-50, faz de rampa e lança a bolinha a até 11 cm. Mantido, porque Vinicius pediu pedras que rebatem.
+
+**Interpretações de Claude, a confirmar:** os valores e as regras da barra acima, em especial zerar a do rival.
+
+**Proposta de controle, aguardando a escolha de Vinicius (nada implementado):**
+1. *Pega na mão e puxa* (recomendada): arrastar o cenário gira 360° e nunca dispara; puxar a mão para trás dá força pela distância; voltar diminui; voltar até a origem desiste. Seta na borda aponta a jogadeira rival, e um botão gira até perto dela.
+2. *Régua lateral*, como na sinuca: mais clara, com menos sensação de polegar.
+3. *Botão com força que vai e volta*: mais simples, mas vira teste de reflexo.
+Valores iniciais: zona morta de 8 px; desistir a menos de 24 px da origem; 100% em cerca de 18% da altura em pé e 28% deitado; giro de 0,2°/px, ou 0,05°/px com força armada; ao soltar, usar a leitura de cerca de 70 ms antes, porque o dedo se mexe ao sair (Vogel e Baudisch, CHI 2007). Os números são ponto de partida, a ajustar no aparelho. Deitado, a mão fica longe dos polegares e precisa de uma pega extra perto da borda.

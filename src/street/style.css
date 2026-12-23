@@ -13,6 +13,10 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
 #force em{font-size:1.18em}
 .gauge{position:relative;width:11.4em;height:1.5em;border-radius:.75em;border:.13em solid var(--gold);background:#3b2a17;overflow:hidden}
 .gauge i{position:absolute;inset:0;transform:scaleX(0);transform-origin:left;background:linear-gradient(#ffd767,#f5a51c 48%,#cf780b)}
+.gauge::before{content:"";position:absolute;inset:0 0 0 75%;background:repeating-linear-gradient(115deg,#a5361f 0 .28em,#5d2114 .28em .56em)}.firm .gauge::before{background:#7a5a1c}
+.side{display:grid;justify-items:center;gap:.22em}.focus{display:flex;gap:.22em}.focus i{width:.5em;height:.5em;border-radius:50%;background:#5a4d3d}.focus i.on{background:#ffd03f;box-shadow:0 0 .45em #ffb52a}
+#points .side b{font-size:1.6em}
+#firm{position:fixed;left:max(1.4em,env(safe-area-inset-left));bottom:calc(max(1.5em,env(safe-area-inset-bottom)) + 3.5em);min-height:44px;padding:.5em 1.3em;font-size:1.18em;font-style:italic;font-weight:900;color:#ffdb70;border-color:#ffcf4a;box-shadow:0 0 1em #ffb52a66}#firm[hidden]{display:none}#firm[aria-pressed=true]{background:linear-gradient(#ffd767,#f0a020);color:#3a2208}
 .gauge::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(12.5% - .12em),#3a240e calc(12.5% - .12em) 12.5%)}
 #hint{position:fixed;left:50%;bottom:max(1.9em,env(safe-area-inset-bottom));transform:translateX(-50%);margin:0;font-size:1.05em;font-weight:700;text-shadow:0 .1em .4em #000c;transition:opacity .3s;pointer-events:none;white-space:nowrap}
 #message{position:fixed;left:50%;top:24%;transform:translateX(-50%);font-size:2.6em;font-style:italic;font-weight:900;color:#ffe39a;text-shadow:0 .06em 0 #6b3a08,0 .15em .6em #000b;pointer-events:none;width:max-content;max-width:92vw;text-align:center;line-height:1.1}
@@ -38,3 +42,6 @@ button:focus-visible{outline:.2em solid #ffd471;outline-offset:.15em}
 @media(max-aspect-ratio:2/1) and (orientation:landscape){#hint{bottom:max(6.4em,calc(env(safe-area-inset-bottom) + 6em))}}
 @media(max-height:480px){:root{--u:clamp(.56rem,2.9vh,.8rem)}.card{width:min(44em,86vw);padding:1em 1.6em;touch-action:pan-y}.card ul{columns:2;margin-top:.8em}.card p{margin:.5em 0 .8em}.card h2{margin:.5em 0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Em pé, o botão da Mão Firme ocupa a linha do texto de ajuda. */
+@media(orientation:portrait){#firm:not([hidden])~#hint{display:none}}

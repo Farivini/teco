@@ -37,12 +37,20 @@ test('rua: joga do meio-fio, tira a última e termina a partida', async ({ brows
   test.setTimeout(150_000);
   const page = await browser.newPage({ viewport: { width: 480, height: 270 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), state = page.locator('#loading');
   // Só resta uma burquinha, perto da borda; a jogadeira está encostada no meio-fio do fundo.
-  await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; match.phase = 'play'; match.inRing.slice(1).forEach((m: any) => { m.place = 'bag'; }); Object.assign(match.inRing[0], { x: -1.2, z: -44, radius: 1.5 }); match.rest[0] = { x: -1.2, z: -157.2 }; turn(); });
+  await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; match.phase = 'play'; match.inRing.slice(1).forEach((m: any) => { m.place = 'bag'; }); Object.assign(match.inRing[0], { x: 3.3, z: -42.9, radius: 1.5 }); match.rest[0] = { x: -20, z: -157.2 }; match.focus[0] = 3; turn(); });
   await expect(state).toHaveAttribute('data-ring', '1');
-  for (let i = 0; i < 6 && await page.locator('#end').isHidden(); i++) {
-    await flick(page, 240, 160, .45); await expect(state).not.toHaveAttribute('data-phase', /charge|flick|fly|rest|result|return/, { timeout: 60_000 });
-    if (await page.locator('#end').isHidden()) await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; Object.assign(match.inRing[0], { x: -1.2, z: -44 }); match.who = 0; match.rest[0] = { x: -1.2, z: -157.2 }; turn(); });
-  }
-  await expect(page.locator('#end')).toBeVisible(); await expect(page.locator('#total')).toHaveText(/ganhou|Empate/); await page.locator('#again').tap(); await expect(page.locator('#pass')).toBeVisible(); await expect(state).toHaveAttribute('data-ring', '6');
+  // Com a Mão Firme não há tremor: um teco reto tem de bastar.
+  await page.locator('#firm').tap(); await flick(page, 240, 160, .45);
+  await expect(page.locator('#end')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#total')).toHaveText(/ganhou|Empate/); await page.locator('#again').tap(); await expect(page.locator('#pass')).toBeVisible(); await expect(state).toHaveAttribute('data-ring', '6');
   expect(errors).toEqual([]); await page.close();
+});
+test('rua: Mão Firme aparece cheia, liga no toque, não treme e gasta a barra', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), state = page.locator('#loading'), button = page.locator('#firm');
+  await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; match.phase = 'play'; match.focus[0] = 3; turn(); });
+  await expect(button).toBeVisible(); expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44); await expect(page.locator('#hint')).toBeHidden(); await expect(page.locator('#f0 .on')).toHaveCount(3);
+  await button.tap(); await expect(button).toHaveAttribute('aria-pressed', 'true'); const aim = Number(await state.getAttribute('data-angle'));
+  await flick(page, 196, 511, .95); await expect(state).toHaveAttribute('data-phase', /fly|rest|result|return|pass|aim/, { timeout: 30_000 });
+  const last = await page.evaluate(() => (window as unknown as { teco: { match: any } }).teco.match.log.at(-1)); expect(last.firm).toBe(true); expect(Math.abs(last.angle - aim)).toBeLessThan(.002);
+  await expect(page.locator('#f0 .on')).toHaveCount(0); expect(errors).toEqual([]); await page.close();
 });

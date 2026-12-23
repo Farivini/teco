@@ -110,13 +110,14 @@ export class Round {
   speed(i: number) { const b = this.bodies[i]; if (!b.isEnabled()) return 0; const v = b.linvel(); return Math.hypot(v.x, v.z) / M; }
   get remaining() { return this.out.slice(1).filter(o => !o).length; }
 
-  /** angle: 0 = -z, positivo para a direita. */
-  fire(from: Vec, angle: number, power: number) {
+  /** angle: 0 = -z, positivo para a direita. low: se maior que zero, com a mão no chão, o teco sai rasteiro e toca a terra a essa distância (cm). */
+  fire(from: Vec, angle: number, power: number, low = 0) {
     if (this.running) return false;
     const { slow, fast } = this.tuning, v = (slow + (fast - slow) * Math.max(0, Math.min(1, power))) * M, b = this.bodies[0], r = this.radii[0] / CM;
     b.setEnabled(true); b.setTranslation({ x: from.x / CM, y: from.y / CM, z: from.z / CM }, true); b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
     // Com a mão elevada o teco sai inclinado para baixo, para tocar o chão à mesma distância de um teco rasteiro.
-    const usual = (GRIP - this.radii[0]) / 100, drop = (from.y - height(from.x, from.z) - this.radii[0]) / 100, dip = .12 + Math.max(0, drop - usual) / Math.sqrt(2 * usual / 9.81);
+    // Só há teco rasteiro com a mão no chão: do meio-fio ele bateria forte na terra e quicaria por cima das bolinhas.
+    const usual = (GRIP - this.radii[0]) / 100, drop = (from.y - height(from.x, from.z) - this.radii[0]) / 100, time = low / 100 / v * M, dip = low && drop - usual < .01 ? Math.max(.12, drop / time - 9.81 * time / 2) : .12 + Math.max(0, drop - usual) / Math.sqrt(2 * usual / 9.81);
     b.setLinvel({ x: Math.sin(angle) * v, y: -dip * M, z: -Math.cos(angle) * v }, true);
     b.setAngvel({ x: -Math.cos(angle) * v / r * .8, y: 0, z: -Math.sin(angle) * v / r * .8 }, true);
     this.count = 0; this.touched.clear(); this.running = true; this.ticks = 0; this.quiet.fill(0); return true;
