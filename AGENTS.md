@@ -88,3 +88,17 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
   2. Pedras e muros devem rebater a bolinha: hoje não têm colisor.
   3. Tamanhos das bolinhas: hoje os alvos têm raio de 2,65 cm e a atiradora 0,92 cm (`TARGET_RADIUS` em `src/street/main.ts`, `shooterRadius` em `src/street/hand.ts`). Falta confirmar com Vinicius a proporção desejada; mudar o tamanho afeta massas, pegada, sombras e a semelhança com a imagem.
 - Cozinho de Galinha, Punho Firme, Rosca e seeds continuam pendentes, depois dessa etapa.
+
+### 2026-12-23 — Regras da partida, ditadas por Vinicius (ainda não implementadas)
+**Decidido por Vinicius:**
+- Cada pessoa começa com 7 burquinhas e 1 jogadeira. Tamanhos aleatórios: algumas bem pequenas, outras iguais, poucas "maiorzonas".
+- Os adversários decidem juntos quantas põem no círculo: 3, 4 ou todas.
+- Ordem: todos jogam de trás da linha. Começa quem tirar mais; se ninguém tirar, quem chegar mais perto.
+- Tirou burquinha e a jogadeira saiu do círculo: continua de onde ela parou.
+- Jogadeira parou dentro do círculo: devolve as que matou e, na próxima vez, joga de trás da linha.
+- Ganha quem tiver mais burquinhas.
+- Quer dificuldade contra força total o tempo todo, sem espantar jogadores, e um especial para quem vai acertando.
+
+**Proposto por Claude, aguardando resposta de Vinicius:** errou e parou fora, passa a vez e depois joga de onde parou; devolver só as daquela vez; no máximo 3 tecos na primeira vez de cada um; fim com círculo vazio ou 6 rodadas; jogadeira rival sem prêmio na primeira versão; tremor visível da mão acima de ~75% de força; especial "Mão Firme" (um teco sem tremor).
+
+**Medido em simulação (primeiro teco da marca, chão plano, código da V0.3):** força total é praticamente a única que tira burquinha. Com erro de mira de 1,5° (desvio padrão, 250 tecos por força): a 50%, 0% tiram alguma e 92% param dentro; a 100%, 68% tiram, 79% param dentro e só 8% tiram e saem. Outra simulação, com outro sorteio de mira, deu 61%, 42% e 23% a 100%: os valores mudam com o método, a conclusão não. Reduzir só o círculo (90 → 28 cm, tamanhos parecidos) não resolve: a 50%, 14% tiram. **Recalibrar tamanho, círculo, atrito e força antes de acrescentar punição à força total.**
