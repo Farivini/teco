@@ -36,6 +36,38 @@ export function blob(center: V3, radii: [number, number, number], blend: number,
     },
   };
 }
+/** Perfil de um membro: posição ao longo do eixo (0 a 1) e meia-espessura em cm para os lados, para a palma e para as costas. */
+export type Knot = [t: number, side: number, palm: number, back: number];
+const ROWS = 48;
+/**
+ * Falange, metacarpo ou antebraço: eixo de `a` a `b`, seção achatada e espessuras que mudam ao longo do comprimento, com tampas arredondadas.
+ * `palm` aponta para o lado da polpa. É o que separa um dedo (junta larga, meio fino, polpa cheia, costas planas) de uma salsicha.
+ */
+export function limb(a: V3, b: V3, palm: V3, profile: Knot[], blend: number, cap = [1, 1]): Shape {
+  const axis = b.clone().sub(a), l = axis.length(); axis.divideScalar(l); const p = palm.clone().addScaledVector(axis, -palm.dot(axis)).normalize(), table = new Float32Array((ROWS + 2) * 3); let most = 0;
+  for (let i = 0; i <= ROWS + 1; i++) {
+    const t = Math.min(1, i / ROWS); let n = 0; while (n < profile.length - 2 && profile[n + 1][0] <= t) n++;
+    const [k0, k1] = [profile[n], profile[n + 1]], s = (t - k0[0]) / (k1[0] - k0[0]), before = profile[n - 1] ?? k0, after = profile[n + 2] ?? k1, w = k1[0] - k0[0];
+    for (let c = 1; c < 4; c++) { // Hermite com inclinação contida, para não ondular entre os nós
+      const d = (k1[c] - k0[c]) / w, slope = (u: Knot, v: Knot, e: number) => e * d <= 0 ? 0 : Math.sign(d) * Math.min(3 * Math.abs(d), 3 * Math.abs(e), Math.abs((v[c] - u[c]) / (v[0] - u[0])));
+      const m0 = (n ? slope(before, k1, (k0[c] - before[c]) / (k0[0] - before[0])) : 0) * w, m1 = (profile[n + 2] ? slope(k0, after, (after[c] - k1[c]) / (after[0] - k1[0])) : 0) * w, s2 = s * s, s3 = s2 * s;
+      const v = (2 * s3 - 3 * s2 + 1) * k0[c] + (s3 - 2 * s2 + s) * m0 + (3 * s2 - 2 * s3) * k1[c] + (s3 - s2) * m1; table[i * 3 + c - 1] = v; most = Math.max(most, v);
+    }
+  }
+  const { x: ax, y: ay, z: az } = a, { x: ux, y: uy, z: uz } = axis, { x: px, y: py, z: pz } = p, k = ROWS / l, mean = (r: number) => (table[r] * 2 + table[r + 1] + table[r + 2]) / 4, caps = [mean(0) * cap[0], mean(ROWS * 3) * cap[1]], r = Math.max(most, ...caps);
+  return {
+    blend, min: a.clone().min(b).subScalar(r), max: a.clone().max(b).addScalar(r),
+    dist(x, y, z) {
+      x -= ax; y -= ay; z -= az; const h = x * ux + y * uy + z * uz, u = h < 0 ? 0 : h > l ? l : h, over = h - u;
+      const f = u * k, i = f | 0, e = f - i, o = i * 3, side = table[o] + (table[o + 3] - table[o]) * e;
+      const q2 = x * x + y * y + z * z - h * h, d = x * px + y * py + z * pz; // afastamento do eixo e altura para o lado da palma
+      const n = d > 0 ? o + 1 : o + 2, flat = table[n] + (table[n + 3] - table[n]) * e, all = q2 + over * over;
+      if (all < 1e-8) return -Math.min(side, flat);
+      const c = d * d / all, w = over * over / all, r = side + (flat - side) * c + (caps[over > 0 ? 1 : 0] - side) * w;
+      return Math.sqrt(all) - r;
+    },
+  };
+}
 const union = (a: number, b: number, k: number) => {
   const h = Math.max(k - Math.abs(a - b), 0) / k;
   return Math.min(a, b) - h * h * h * k / 6;

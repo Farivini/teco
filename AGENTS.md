@@ -258,3 +258,24 @@ As etapas 4 e 5 estão na `main` em `21f0e36`, com autorização de Vinicius.
 **A confirmar com Vinicius:** se o dedo do meio abre inteiro no estalo, como a mão aberta apoia no chão e se Curva muda o polegar conforme o lado.
 
 **Não testado em celular físico.**
+
+### 2026-12-23 — Claude — etapa 7 (mão mais real, chão e virada no fim), em andamento
+A etapa 6 está na `main` em `ccc0ef8`: Vinicius testou no celular e autorizou.
+
+**Pedido por Vinicius:** render da mão mais perto do real, com uma imagem-alvo que ele mandou (não entra no repositório); de pé, os dedos estavam em posições erradas; revisar relevo e textura do chão; partida mais competitiva no fim, no espírito do "bug dos 90" do FIFA.
+
+**Decidido por Vinicius:** no fim, quem está perdendo ganha uma chance a mais, feita no código, sem ficar explícita na tela e nem sempre. Em andamento, com um agente.
+
+**Mão** (`hand.ts`, `sdf.ts`, `skin.ts`):
+- As três pegadas usam o mesmo esqueleto e as mesmas medidas. Antes o `reto` só fazia sentido visto de uma câmera: o nó do indicador ficava a 11,5 cm do punho e o do mínimo a 5 cm.
+- `hand.stance(t)` inclina a mão em torno da burquinha quando o jogador fica de pé; `gripCenter` não muda.
+- A exigência antiga de manter `pose(0, 0)` idêntica à primeira mão aprovada acabou, porque ele pediu para mudar a mão.
+- Pele com passagem luz/sombra avermelhada, dois brilhos quebrados por poros, terra e unhas. O atributo por vértice `detail` traz junta, polpa, palma e espessura.
+- Os pontinhos claros no contorno vinham do brilho do sol calculado com a luz já "enrolada"; agora usa o n·l verdadeiro.
+- Triângulos por pegada: de 101–105 mil para 121–122 mil. Na renderização por software, a pele custou cerca de 1% a mais no quadro, medida com a mão antiga; o quadro com as duas partes juntas não foi medido.
+
+**Ainda fraco:** antebraço sem tendões; Volta e Curva parecidas.
+
+**Validação:** 70 testes de física, regras, gesto e mão, e 13 de 13 no navegador. **Esta mão não foi testada em celular físico.**
+
+**Ideia para depois, a decidir com Vinicius:** gerar as mãos uma vez na construção do projeto, e não no aparelho.

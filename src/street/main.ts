@@ -252,7 +252,7 @@ async function run() {
     const away = phase === 'fly' ? ease(clamp((now - since - 150) / 330)) : travel;
     rig.position.set(origin.x, origin.y, origin.z); rig.rotation.y = -angle; wrist.rotation.y = -shake;
     const snap = phase === 'fly' ? Math.min(1, (now - since) / 45) * (1 - ease(clamp((now - since - 120) / 300))) : 0, squeeze = phase === 'charge' ? power : phase === 'flick' ? power * (1 - clamp((now - since) / snapping)) : 0;
-    const bend = phase === 'charge' ? cock : phase === 'flick' ? cock * (1 - clamp((now - since) / snapping)) : 0; hand.pose(bend, snap); const edge = calm(standing[shooter]), nervous = firm ? 0 : clamp((squeeze - edge) / (1 - edge)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
+    const bend = phase === 'charge' ? cock : phase === 'flick' ? cock * (1 - clamp((now - since) / snapping)) : 0; hand.pose(bend, snap); hand.stance(ease(tall)); const edge = calm(standing[shooter]), nervous = firm ? 0 : clamp((squeeze - edge) / (1 - edge)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
     // A mira treme na mão, não na câmera: a burquinha desliza de lado e continua alinhada, a partir do olho, com o rumo do teco.
     const low = canvas.clientHeight > canvas.clientWidth ? LOW : LOW_WIDE, view = { eye: mix(low.eye, HIGH.eye, ease(tall)), back: mix(low.back, HIGH.back, ease(tall)), pitch: mix(low.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = .7 * bend;
     wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995; if (phase === 'fly' && now - since < 700) shadows = true;
