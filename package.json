@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "test": "playwright test",
     "audit": "npm audit --audit-level=low",
-    "test:geometry": "node --test checks/hand-geometry.test.ts"
+    "test:geometry": "node --experimental-strip-types --test checks/*.test.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-deterministic-compat": "0.21.0",

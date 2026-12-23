@@ -29,7 +29,7 @@ export function bakeAll(renderer: THREE.WebGLRenderer, groundSize: number) {
   const skin = bake(renderer, 512, `
     float H(vec2 p){vec2 w=p+.012*vec2(fbm(p*10.,10.),fbm(p*10.+4.,10.));vec3 c=cells(p*vec2(15.,15.),15.);
       vec3 a2=cells(w*30.,30.);float lines=smoothstep(0.,.22,a2.y);float broad=smoothstep(0.,.16,c.y);float pore=1.-smoothstep(.0,.16,cells(p*22.+7.,22.).x);
-      return lines*.42+broad*.06+fbm(p*60.,60.)*.45+fbm(p*14.,14.)*.35-pore*.45;}
+      return lines*.22+broad*.04+fbm(p*60.,60.)*.50+fbm(p*120.,120.)*.22+fbm(p*14.,14.)*.40-pore*.42;}
     void main(){float e=1./512.;float h=H(u);float pore=1.-smoothstep(.02,.2,cells(u*22.+7.,22.).x);gl_FragColor=vec4(.5+.5*(H(u+vec2(e,0.))-h)*1.6,.5+.5*(H(u+vec2(0.,e))-h)*1.6,h*.5+.3,pore);}`);
   /** Pregas finas e paralelas do punho. rg = gradiente, b = altura. */
   const wrinkle = bake(renderer, 512, `

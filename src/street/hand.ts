@@ -63,7 +63,7 @@ export function handGroups(): Group[] {
       blob(P(pad), [R(pad), R(pad), R(pad)], .3),
     ] };
   };
-  return [palm, thumb, finger('index', FINGERS.index, .14), finger('middle', FINGERS.middle, .14), finger('ring', FINGERS.ring, .14), finger('pinky', FINGERS.pinky, .2)];
+  return [palm, thumb, finger('index', FINGERS.index, .2), finger('middle', FINGERS.middle, .24), finger('ring', FINGERS.ring, .24), finger('pinky', FINGERS.pinky, .26)];
 }
 
 /** Vincos desenhados sobre a vista de referência e projetados na pele. [largura cm, profundidade cm, escurecimento] */
@@ -134,8 +134,8 @@ function nailMesh(groups: Group[], nail: Nail) {
   for (let q = 0; q < pos.length / 3; q++) {
     const p = new THREE.Vector3(pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]), u = param[q * 2], v = param[q * 2 + 1], edge = Math.max(Math.abs(u), Math.abs(v));
     const n = grad(p).clone();
-    p.addScaledVector(n, -.012 + .034 * (1 - edge ** 4) + .030 * smooth(.45, 1, u) - .03 * smooth(-.75, -1, u));
-    if (edge > .985) p.addScaledVector(n, -.045);
+    p.addScaledVector(n, .014 + .030 * (1 - edge ** 3) + .022 * smooth(.45, 1, u));
+    if (edge > .985) p.addScaledVector(n, -.016);
     pos[q * 3] = p.x; pos[q * 3 + 1] = p.y; pos[q * 3 + 2] = p.z;
   }
   const M = 40;
@@ -180,7 +180,7 @@ export function buildHandGeometry(step = .14) {
     { // encontro entre dedos e palma: linha escura de contato
       let first = FAR_GAP, second = FAR_GAP;
       for (const g of groups) { const d = groupDistance(g, p.x, p.y, p.z); if (d < first) { second = first; first = d; } else if (d < second) second = d; }
-      dark = .97 * smooth(.46, .06, second);
+      dark = .97 * smooth(.62, .05, second);
     }
     for (const s of segments) {
       const reach = s.width * 3;

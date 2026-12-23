@@ -42,7 +42,7 @@ export function createGround(b: Baked) {
       dirt=mix(dirt,vec3(.86,.77,.67),gChalk);
       diffuseColor.rgb=dirt;`,
     rough: 'roughnessFactor=mix(.93,.66,smoothstep(.45,.9,gHigh));',
-    normal: 'normal=normalize((viewMatrix*vec4(normalize(vec3(-gGrad.x*1.55,1.,-gGrad.y*1.55)),0.)).xyz);',
+    normal: 'normal=normalize((viewMatrix*vec4(normalize(vec3(-gGrad.x*1.95,1.,-gGrad.y*1.95)),0.)).xyz);',
     sun: 'dappleAt(vPos)*marbleSun(vPos)',
     output: 'outgoingLight*=marbleContact(vPos);',
   });

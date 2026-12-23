@@ -244,7 +244,7 @@ function litter(rand: () => number) {
   return group;
 }
 
-export function createScenery() {
+export function createScenery(lite = false) {
   const group = new THREE.Group(), rand = random(4177), mango: Leaf[] = [], garden: Leaf[] = [];
   group.add(sky(), hills());
   // Lado esquerdo: muro de tijolo, jardim e casas
@@ -262,6 +262,9 @@ export function createScenery() {
   const pillar = panel(w1.clone().add(V(-4, 0, 1)), w1.clone().add(V(1.5, 0, 0)), rise(14, 226), rise(14, 226), wallMaterial('plaster', 0xffffff, 'right'), 6); group.add(pillar);
   group.add(gate(w1.clone().add(V(1.5, 0, 0)), g1, rise(4, 212)));
   group.add(panel(g1, end, rise(-30, 200), rise(-60, 186), wallMaterial('plaster', 0xffffff, 'right'), 8));
+  // Continuação dos muros para fora do quadro: nada de vazio quando a mira gira
+  const h = rise(-60, 186), far = V(330, 0, 10), left = spot(-190, 205), back = V(-300, 0, -20);
+  group.add(panel(end, far, h, h, wallMaterial('plaster', 0xffffff, 'right'), 8), panel(back, left, h + 6, rise(-60, 230), wallMaterial('brick'), 7));
   // Bicicleta encostada
   const along = w1.clone().sub(w0).normalize(), bikeAt = spot(1212, 262), R = 37 * depthOf(258) / FOCAL, bike = bicycle(R);
   for (let t = 0; t < w0.distanceTo(w1); t += .5) { const p = w0.clone().addScaledVector(along, t).add(V(-along.z, 0, along.x).multiplyScalar(4.2)); if (p.x >= spot(1212, -p.z).x) { bikeAt.copy(p); break; } }
@@ -283,7 +286,7 @@ export function createScenery() {
   const pot = new THREE.LatheGeometry([[0, 0], [5, 0], [6.8, 10], [7.4, 10.4], [7.4, 12], [6, 12]].map(([x, y]) => new THREE.Vector2(x, y)), 20), clay = plain(0x9a5233, 'clay');
   for (const [x, d, s] of [[84, 268, .95], [272, 330, .8], [140, 280, .7]] as const) { const m = new THREE.Mesh(pot, clay); m.position.copy(spot(x, d)); m.scale.setScalar(s); group.add(m); }
   const mat = leafMaterial();
-  group.add(leaves(mango, leafShape(12.5, 1.65, .45), mat), leaves(garden, leafShape(7.6, 1.7, .35), mat), litter(rand));
+  group.add(leaves(mango, leafShape(12.5, 1.65, .45, lite ? 4 : 5), mat), leaves(garden, leafShape(7.6, 1.7, .35, lite ? 2 : 4), mat), litter(rand));
   // Clarão do sol atravessando a copa
   const flare = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec2 u;void main(){u=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;void main(){float r=length(u)*2.;float g=pow(max(0.,1.-r),2.6);gl_FragColor=vec4(vec3(1.,.60,.24)*g*.26,1.);}' }));
   flare.position.copy(spot(400, 250)); flare.position.y = rise(28, 250); flare.scale.setScalar(330); flare.renderOrder = 5; group.add(flare);

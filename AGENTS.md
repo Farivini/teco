@@ -32,9 +32,9 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 | --- | --- |
 | V0 — bootstrap das dependências, auditoria, tela diagnóstica e testes | Implementado localmente e validado |
 | V1 histórica — fonte autoral do protótipo | Preservada em reference/v1/ |
-| Mão 3D — protótipo isolado de geometria, pegada e teco | V0.2 concluída e testada; integração na main autorizada, revisão visual ainda aberta |
-| Chão, iluminação, bolinhas e cenário | Pendente de evolução |
-| Portabilidade das mecânicas anteriores à base modular | Pendente |
+| Mão 3D — protótipo isolado (`/hand.html`) | V0.2 preservada como baseline |
+| Cena completa e rodada (`/rua.html`) — mão nova, chão, luz, vidro, cenário, HUD | V0.3 implementada e testada na branch de Claude; aguarda avaliação visual de Vinicius |
+| Mecânicas da V1 | Clássico, mira, carga, colisão, pontos, combo e cinco tecos portados. Pendentes: Cozinho de Galinha, Punho Firme, Rosca, relevo e seeds |
 | Desempenho em dispositivo físico | Pendente |
 | Deploy Vercel | Projeto Teco criado, estudo da mão publicado para avaliação |
 
@@ -70,3 +70,13 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 - Claude: leia este arquivo e `CLAUDE.md`, sincronize a main, confira o último SHA e abra uma branch própria para o próximo trabalho. Reproduza o build e os testes usando Node 24, `npm ci --ignore-scripts`, `npm run build`, `npm run test:geometry` e `npm test` (Chromium Playwright disponível). Preserve a demo atual como baseline de comparação. Confirme com Vinicius o escopo da próxima iteração; a prioridade sugerida é continuar refinando a mão/teco conforme a referência visual e só depois evoluir terreno e rodada. A referência é a imagem conceitual aprovada, não uma textura para importar. Se não tiver acesso à imagem, solicite-a ao usuário.
 - Dívidas explícitas: a pele e a anatomia ainda têm aspecto estilizado; colisores dos dedos não existem; disparo é impulso programado sincronizado com animação; o chão da demo é plano; ainda não há testes de relevo, pedras, seis alvos, CCD sob força máxima ou FPS em celular real. Não alegar esses testes como feitos. A física e os estilos completos da V1 histórica não foram portados. Sem assets externos, sem reescritas gerais, sem mexer no visual das bolinhas sem solicitação.
 - Responsável pela próxima iteração: Claude. Codex encerra esta etapa; mantenha o registro de decisões, alterações/testes e pendências para a próxima passagem.
+
+### 2026-12-23 — Claude — V0.3, a rua (`claude/laughing-tesla-c8n5ug`)
+- Pedido de Vinicius: sair da V0.2 e chegar o mais perto possível da imagem aprovada. Entregue em página nova, `/rua.html`, sem alterar o comportamento de `/hand.html`.
+- **Método:** `src/street/view.ts` contém a câmera calibrada sobre a referência (1672×941, foco 720 px, horizonte na linha 180, olho a 16,8 cm). Articulações, unhas, vincos e objetos do cenário são declarados em (pixel x, pixel y, profundidade) e convertidos para 3D. Para ajustar uma forma, compare um recorte da referência com `?crop=x,y,w,h` e mova o marco correspondente.
+- **Mapa:** `sdf.ts` (campo implícito e surface nets), `hand.ts` (anatomia, vincos, unhas, ossos), `skin.ts` (pele e unha), `bake.ts` (texturas calculadas na GPU no carregamento), `light.ts` (sol, luz filtrada pela copa, ambiente), `ground.ts` (terra, giz, sombra e foco de luz das bolinhas), `marble.ts` (vidro traçado por fragmento), `scenery.ts` (rua, casas, mangueira, muro, portão, bicicleta, detritos), `round.ts` (regras e física, sem dependência de tela), `sound.ts`, `main.ts` (estados, câmera, entrada, HUD).
+- **Decisões:** alvos com raio 2,65 cm e atiradora com 0,92 cm, porque é a proporção da imagem; as massas são próximas para o teco funcionar. O cenário é um diorama em escala reduzida, pois a perspectiva da imagem não é fisicamente consistente. Rapier roda em decímetros: em metros, a burquinha atravessava os alvos. O próximo teco sai de onde ela parou só se houver alvo à frente e espaço para a mão; senão, volta à marca.
+- **Validação:** build; 8/8 em `npm run test:geometry` (inclui colisão em cinco forças, determinismo, fim da rodada e malha fechada); Playwright com toque em 393×852 e 852×393. Chromium com renderização por software: cada quadro custa cerca de 2× o da V0.2 nesse ambiente. **Não foi testado em celular físico; FPS e tempo de carregamento reais são desconhecidos.** Há redução automática de resolução, malha e texturas menores em telas de toque.
+- Corrigido: 404 de favicon que fazia `tests/hand.spec.ts` falhar no Chromium completo.
+- **Limitações:** chão plano na física (o relevo é só visual); pedras, folhas e muros não colidem; mão sem colisores, com disparo por impulso sincronizado à animação; folhagem parada. Sem dependências novas nem assets externos.
+- **Próximo passo sugerido:** Vinicius testa no celular e avalia mão e fluidez; depois, relevo com a mesma matriz para malha e colisor, e os outros três estilos.

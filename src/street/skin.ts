@@ -20,12 +20,12 @@ export function skinMaterial(uniforms: SkinUniforms) {
     color: /* glsl */`
       skinDetail();
       vec3 skin=mix(vec3(.470,.182,.108),vec3(.565,.240,.153),smoothstep(.25,.75,gMottle));
-      skin*=vTint;
+      skin*=vTint*mix(vec3(1.),vec3(.93,.86,.82),smoothstep(-19.,-11.,vRest.z));
       // poeira de terra e pintinhas onde a mão tocou o chão
       vec3 gw=pow(abs(normalize(vRestN)),vec3(6.));gw/=gw.x+gw.y+gw.z;
       float gr=texture2D(tNoise,vRest.zy*.30).b*gw.x+texture2D(tNoise,vRest.xz*.30).b*gw.y+texture2D(tNoise,vRest.xy*.30).b*gw.z;
       float where=texture2D(tNoise,vRest.xy*.07).r*gw.z+texture2D(tNoise,vRest.xz*.07).r*(1.-gw.z);
-      float grit=smoothstep(.735,.79,gr)*smoothstep(.50,.62,where)*(1.-smoothstep(4.,9.,vRest.z+14.));
+      float grit=smoothstep(.735,.79,gr)*smoothstep(.50,.62,where)*(1.-.8*smoothstep(-18.,-12.,vRest.z));
       skin*=1.-.55*grit;
       float low=smoothstep(2.6,.0,vRest.y);skin=mix(skin,vec3(.33,.165,.092),low*.42*(.5+.5*gFine));
       skin*=mix(.86,1.05,gFine);
@@ -53,7 +53,7 @@ export function skinMaterial(uniforms: SkinUniforms) {
         outgoingLight+=vec3(1.,.86,.70)*sp*.05*fillPower*vAO*(1.-vGroove);
         // brilho do céu aberto acima da mão, quebrado pela trama da pele
         vec3 gloss=normalize(vec3(-.20,.70,.68));float gs=saturate(dot(normal,gloss));
-        outgoingLight+=vec3(1.,.90,.78)*(pow(gs,70.)*.46*smoothstep(.30,.80,gFine+.6*gMottle-.25)+pow(gs,12.)*.040)*smoothstep(.45,.75,vTint.g)*(1.-.80*smoothstep(-17.,-11.,vRest.z))*vAO*(1.-.7*vGroove);
+        outgoingLight+=vec3(1.,.90,.78)*(pow(gs,70.)*.46*smoothstep(.15,.95,gFine+.6*gMottle-.25)+pow(gs,12.)*.040)*smoothstep(.45,.75,vTint.g)*(1.-.80*smoothstep(-17.,-11.,vRest.z))*vAO*(1.-.7*vGroove);
         float rim=pow(1.-saturate(dot(normal,V)),3.2);outgoingLight+=vec3(.42,.14,.055)*rim*.45*vAO*dappleAt(vPos);}`,
   });
 }
@@ -65,9 +65,9 @@ export function nailMaterial(uniforms: SkinUniforms) {
       float e=max(abs(vN.x),abs(vN.y)),ridge=texture2D(tNoise,vec2(vN.y*.11,vN.x*.01)).b;
       vec3 bed=mix(vec3(.47,.150,.100),vec3(.60,.235,.160),smoothstep(-.7,.7,vN.x)*.6+ridge*.4);
       float moon=1.-smoothstep(.18,.42,length(vec2((vN.x+1.02)*.8,vN.y*.75)));bed=mix(bed,vec3(.58,.30,.22),moon*.5);
-      float tip=smoothstep(.88,.93,vN.x+.05*vN.y*vN.y);bed=mix(bed,vec3(.62,.42,.28),tip*.85);
-      bed*=1.-.42*smoothstep(.90,1.,e)-.25*smoothstep(.93,1.,vN.x)*ridge;diffuseColor.rgb=bed;}`,
-    normal: '{float r=texture2D(tNoise,vec2(vN.y*.12,vN.x*.01)).b;normal=bumpBy(normal,-vViewPosition,r*.006);}',
+      float tip=smoothstep(.84,.90,vN.x+.04*vN.y*vN.y);bed=mix(bed,vec3(.70,.50,.35),tip*.9);bed*=1.-.35*smoothstep(.05,.0,abs(vN.x+.04*vN.y*vN.y-.845));
+      bed*=mix(vec3(1.),vec3(.42,.26,.20),smoothstep(.86,1.,e)*(1.-.75*tip));diffuseColor.rgb=bed;}`,
+    normal: '{float r=texture2D(tNoise,vec2(vN.y*.12,vN.x*.01)).b;normal=bumpBy(normal,-vViewPosition,r*.0016);}',
     output: /* glsl */`{vec3 V=normalize(vViewPosition);float nf=dot(normal,fillDir);outgoingLight+=diffuseColor.rgb*vec3(1.30,.90,.64)*pow(saturate((nf+.25)/1.25),1.5)*fillPower;
       vec3 H=normalize(fillDir+V);outgoingLight+=vec3(1.,.90,.78)*pow(saturate(dot(normal,H)),42.)*.10*fillPower;float gs=saturate(dot(normal,normalize(vec3(-.12,.55,.80))));outgoingLight+=vec3(1.,.93,.86)*(pow(gs,110.)*.40+pow(gs,12.)*.02);}`,
   });

@@ -23,7 +23,7 @@ export function createMarble(radius: number, look: Glass) {
         vec3 R=reflect(I,N);float F=.04+.96*pow(1.-c,5.);
         vec3 T=refract(I,N,1./1.48);float L=-2.*dot(N,T);vec3 light=vec3(0.);float through=1.;
         float jitter=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
-        const int STEPS=26;float dl=L/float(STEPS);
+        const int STEPS=18;float dl=L/float(STEPS);
         for(int i=0;i<STEPS;i++){vec3 p=N+T*dl*(float(i)+.25+.5*jitter);vec2 b=band(spin*p);if(b.x<.01)continue;
           float a=1.-exp(-b.x*dl*15.);float lit=.42+.75*pow(.5+.5*dot(normalize(p),sunDir),1.5)+.22*p.y;
           vec3 col=mix(ribbon,second,b.y)*lit*vec3(1.30,1.12,.92)*pow(tint,vec3(float(i)*dl*clear*.55));

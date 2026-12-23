@@ -39,10 +39,10 @@ async function run() {
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 220 });
   sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048); sun.shadow.normalBias = .06; sun.shadow.bias = -.0004; sun.shadow.radius = 3; scene.add(sun, sun.target, new THREE.HemisphereLight('#ffe6c8', '#8a5636', .16));
   await nextFrame();
-  scene.add(createGround(baked), createScenery());
+  scene.add(createGround(baked), createScenery(coarse));
   await nextFrame();
   const skin = { fillDir: { value: new THREE.Vector3(-.50, .74, .45).normalize() }, armAxis: { value: ARM_AXIS }, wristAt: { value: WRIST_AT }, fillPower: { value: .25 } };
-  const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), coarse ? .165 : .14);
+  const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), coarse ? .18 : .14);
   /** Suporte: mão e câmera giram em torno do ponto de contato da burquinha. */
   const rig = new THREE.Group(), wrist = new THREE.Group(); hand.root.position.set(-gripCenter.x, 0, -gripCenter.z); wrist.add(hand.root); rig.add(wrist); scene.add(rig);
   const marbles = [createMarble(shooterRadius, SHOOTER), ...TARGETS.map(t => createMarble(TARGET_RADIUS, t.look))]; marbles.forEach(m => scene.add(m.mesh));
@@ -146,6 +146,7 @@ async function run() {
     }
     requestAnimationFrame(frame);
   }
+  if (query.has('debug')) Object.assign(window, { teco: { scene, renderer, camera, hand, sun } });
   reset(); resize(); last = performance.now(); place(last, 0); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
   loading.dataset.result = 'ok'; requestAnimationFrame(frame);
 }

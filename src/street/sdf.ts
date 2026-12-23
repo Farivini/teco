@@ -117,6 +117,7 @@ export function polygonize(groups: Group[], step: number) {
   const at = (x: number, y: number, z: number) => {
     const u = (x - min.x) / step, v = (y - min.y) / step, w = (z - min.z) / step;
     const i = Math.floor(u), j = Math.floor(v), k = Math.floor(w), a = u - i, b = v - j, c = w - k, q = k * plane + j * nx + i;
+    if (i < 0 || j < 0 || k < 0 || i >= nx - 1 || j >= ny - 1 || k >= nz - 1) return FAR;
     const l = (p: number) => (grid[p] * (1 - a) + grid[p + 1] * a) * (1 - b) + (grid[p + nx] * (1 - a) + grid[p + nx + 1] * a) * b;
     return l(q) * (1 - c) + l(q + plane) * c;
   };
