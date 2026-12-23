@@ -82,6 +82,14 @@ test('Mão Firme de qualquer lado do meio-fio cruza o círculo na altura das bol
   const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length, firm = free.map(([x, z]) => share(x, z, true)), plain = free.map(([x, z]) => share(x, z, false)); console.log({ livres: free.length, firme: +mean(firm).toFixed(2), comum: +mean(plain).toFixed(2), pior: +Math.min(...firm).toFixed(2) });
   assert.ok(mean(firm) > .88); assert.ok(mean(firm) > mean(plain) + .15); assert.ok(Math.min(...firm) > .3);
 });
+test('com força total, nem um ressalto alto faz a jogadeira pular o meio-fio e sumir', () => {
+  // tecos que escapavam da rua com o muro invisível de 95 cm; se o relevo ou as pedras mudarem, procure outros
+  let top = 0;
+  for (const i of [274, 1234, 1382, 1522, 1844, 2214, 2682, 2660, 3056, 3430, 3718, 3736, 4088, 4094, 4262, 5592, 5736, 6164, 6260, 6022, 6452, 7112, 7218, 7120]) {
+    const m = staged([{ x: ring.x, z: ring.z }]); m.rest[0] = { x: ARENA.x + ARENA.halfX * .7 * Math.sin(i * 2.4), z: ARENA.z + ARENA.halfZ * .7 * Math.cos(i * 1.7) }; const r = m.fire(i * .61, 1);
+    while (r.running) { r.step(); top = Math.max(top, r.position(0).y); } const p = r.position(0); assert.ok(room(p.x, p.z) > -.5 && p.y > height(p.x, p.z) - 1, `teco ${i}: parou em ${p.x.toFixed(0)}, ${p.y.toFixed(0)}, ${p.z.toFixed(0)}`);
+  } console.log({ maisAlto: +top.toFixed(0) }); assert.ok(top > 100); // senão estes tecos já não provam nada
+});
 test('de pé: a força decide onde cai, e a partida guarda a postura', () => {
   let before = 0;
   for (const power of [.1, .4, .7, 1]) {

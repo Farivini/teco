@@ -61,7 +61,7 @@ function terrain(world: RAPIER.World, bounce: number) {
     if (stone) hard.add(world.createCollider(stone.setTranslation(s.x / CM, s.y / CM, s.z / CM).setRotation(quaternion(...s.turn)).setFriction(.5).setRestitution(.3).setRestitutionCombineRule(least)).handle);
   }
   // O colisor é bem mais alto que o desenho: nem uma burquinha que saltou passa por cima.
-  const path = curbPath(), tall = 100, half = CURB.width / 2;
+  const path = curbPath(), tall = 600, half = CURB.width / 2;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1], b = path[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < .01) continue; const nx = (b.z - a.z) / l, nz = -(b.x - a.x) / l;
     hard.add(world.createCollider(RAPIER.ColliderDesc.cuboid((l / 2 + .6) / CM, tall / 2 / CM, half / CM).setTranslation(((a.x + b.x) / 2 + nx * half) / CM, (tall / 2 - 5) / CM, ((a.z + b.z) / 2 + nz * half) / CM).setRotation(quaternion(0, -Math.atan2(b.z - a.z, b.x - a.x), 0)).setFriction(.25).setRestitution(bounce).setRestitutionCombineRule(least)).handle);
@@ -77,7 +77,9 @@ export function street(bounce = TUNING.curb): { world: RAPIER.World; hard: Set<n
   if (spare && spare.bounce === bounce) { const ready = spare; spare = undefined; return ready; }
   let base = built.get(bounce);
   if (!base) { const world = new RAPIER.World({ x: 0, y: -9.81 * M, z: 0 }); world.timestep = TICK; const hard = terrain(world, bounce); world.step(); built.set(bounce, base = { bytes: world.takeSnapshot(), hard }); world.free(); }
-  const world = RAPIER.World.restoreSnapshot(base.bytes); world.timestep = TICK; return { world, hard: base.hard, bounce };
+  const world = RAPIER.World.restoreSnapshot(base.bytes); world.timestep = TICK;
+  // A cada passo o Rapier confere todos os colisores à procura de corpos moles, que aqui não existem: era cerca de um terço do custo. O resultado não muda.
+  Object.assign(world, { mapNewSoftBodies() {} }); return { world, hard: base.hard, bounce };
 }
 let spare: ReturnType<typeof street> | undefined;
 /** Deixa pronta a cópia do próximo teco enquanto a cena está parada: na hora de soltar não há nada a montar. */
