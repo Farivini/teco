@@ -274,8 +274,18 @@ A etapa 6 está na `main` em `ccc0ef8`: Vinicius testou no celular e autorizou.
 - Os pontinhos claros no contorno vinham do brilho do sol calculado com a luz já "enrolada"; agora usa o n·l verdadeiro.
 - Triângulos por pegada: de 101–105 mil para 121–122 mil. Na renderização por software, a pele custou cerca de 1% a mais no quadro, medida com a mão antiga; o quadro com as duas partes juntas não foi medido.
 
-**Ainda fraco:** antebraço sem tendões; Volta e Curva parecidas.
+**Chão, visual** (`bake.ts`, `ground.ts`, `light.ts`, `scenery.ts`): grão sem repetição visível, manchas de sol suaves, giz que falha nas frestas, sombra de contato em pedras e folhas. Por software, o quadro ficou 16% a 37% mais leve que o anterior e as texturas ficam prontas em 1,2 s em vez de 3,1 s (medido sem a mão nova e sem as pedras novas). A cintilação caiu longe e subiu perto na câmera que segue a bolinha.
 
-**Validação:** 70 testes de física, regras, gesto e mão, e 13 de 13 no navegador. **Esta mão não foi testada em celular físico.**
+**Pedras, muda a física** (`field.ts`, em commit separado para poder voltar atrás):
+- As 61 pedras baixas serviam de rampa; uma delas desviava até 46 cm no caminho da linha ao círculo e a força total voava por cima.
+- Agora são 18 pedras de lados quase a prumo, nenhuma no leque da linha ao círculo. O resto é só desenho.
+- Tirou da linha, a 30/50/70/85/100% de força (120 tecos): de 3/45/45/51/36 para 5/63/58/51/36. A força total não ficou mais fácil; a média, sim.
+- A mão também sobe quando há pedra atrás.
+- Salto alto ao pegar pedra de raspão continua raro, como antes.
+- Teste novo: Mão Firme com força total saindo dos quatro lados do meio-fio. Em 38 saídas livres, passa em média 95% do trajeto dentro do círculo na altura das bolinhas (comum, 67%; pior saída, 44%). O teste antigo só via três saídas.
+
+**Ainda fraco:** antebraço sem tendões; Volta e Curva parecidas; sol menos laranja que o da imagem-alvo; falta cascalho miúdo solto.
+
+**Validação:** 71 testes de física, regras, gesto e mão, e 13 de 13 no navegador, com mão, chão e pedras juntos. **Nada da etapa 7 foi testado em celular físico.**
 
 **Ideia para depois, a decidir com Vinicius:** gerar as mãos uma vez na construção do projeto, e não no aparelho.

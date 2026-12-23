@@ -70,6 +70,18 @@ test('Mão Firme do meio-fio não quica por cima das bolinhas', () => {
     const firm = peak(true), plain = peak(false); assert.ok(firm < plain + 1, `x ${x} força ${power}: quicou ${firm.toFixed(1)} cm, comum ${plain.toFixed(1)}`);
   }
 });
+test('Mão Firme de qualquer lado do meio-fio cruza o círculo na altura das bolinhas', () => {
+  // todas as saídas sem pedra no caminho, e não só as primeiras: que parte do trajeto dentro do círculo fica baixa o bastante para acertar
+  const near = 2.6, back = ARENA.z - ARENA.halfZ + near, front = ARENA.z + ARENA.halfZ - near, left = ARENA.x - ARENA.halfX + near, right = ARENA.x + ARENA.halfX - near;
+  const starts = [...Array.from({ length: 13 }, (_, i) => [[i * 10 - 60, back], [i * 10 - 60, front]]).flat(), ...Array.from({ length: 9 }, (_, i) => [[left, ring.z - 60 + i * 15], [right, ring.z - 60 + i * 15]]).flat()];
+  const free = starts.filter(([x, z]) => { const dx = ring.x - x, dz = ring.z - z, l = Math.hypot(dx, dz); return !solidStones.some(s => { const t = ((s.x - x) * dx + (s.z - z) * dz) / l ** 2; return t > 0 && t < 1 && Math.abs((s.x - x) * dz - (s.z - z) * dx) / l < s.size + 2.5; }); }); assert.ok(free.length >= 30, `${free.length} livres`);
+  const share = (x: number, z: number, firm: boolean) => {
+    const m = staged([Math.abs(z - ring.z) < 20 ? { x: ring.x, z: ring.z + 28 } : { x: ring.x + 28, z: ring.z }]); m.rest[0] = { x, z }; m.focus[0] = 3; const r = m.fire(Math.atan2(ring.x - x, z - ring.z), 1, firm); let low = 0, all = 0;
+    while (r.running) { r.step(); const p = r.position(0); if (Math.hypot(p.x - ring.x, p.z - ring.z) < ring.radius) { all++; low += +(p.y - height(p.x, p.z) - SHOOTER_RADIUS < 2.2); } else if (all) break; } return all ? low / all : 0;
+  };
+  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length, firm = free.map(([x, z]) => share(x, z, true)), plain = free.map(([x, z]) => share(x, z, false)); console.log({ livres: free.length, firme: +mean(firm).toFixed(2), comum: +mean(plain).toFixed(2), pior: +Math.min(...firm).toFixed(2) });
+  assert.ok(mean(firm) > .88); assert.ok(mean(firm) > mean(plain) + .15); assert.ok(Math.min(...firm) > .3);
+});
 test('de pé: a força decide onde cai, e a partida guarda a postura', () => {
   let before = 0;
   for (const power of [.1, .4, .7, 1]) {

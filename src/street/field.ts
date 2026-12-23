@@ -32,7 +32,7 @@ export function height(x: number, z: number) {
   return (wave(x / 60 + 7.1, z / 60 + 1.7) * 1.5 + wave(x / 25 + 3.3, z / 25 + 8.1) * 1.05 + wave(x / 11 + 40.7, z / 11 + 2.9) * .34) * smooth(9, 26, hand) * smooth(0, 16, edge);
 }
 /**
- * Quanto a mão precisa subir para jogar deste ponto nesta direção: o meio-fio ou outra bolinha atrás da jogadeira
+ * Quanto a mão precisa subir para jogar deste ponto nesta direção: o meio-fio, uma pedra ou outra bolinha atrás da jogadeira
  * ocupa o lugar do punho, então ele se apoia em cima.
  */
 export function lift(x: number, z: number, angle: number, others: { x: number; z: number; radius: number }[] = []) {
@@ -41,7 +41,7 @@ export function lift(x: number, z: number, angle: number, others: { x: number; z
   up = CURB.height * (1 - smooth(0, 4, space));
   // lombada sob o punho: a mão assenta no ponto mais alto
   const here = height(x, z); for (let back = 0; back <= 12; back += 4) for (const side of [-4, 0, 5]) { const px = x - dx * back - dz * side, pz = z - dz * back + dx * side; if (room(px, pz) > 0) up = Math.max(up, height(px, pz) - here); }
-  for (const o of others) {
+  for (const o of [...others, ...solidStones.map(s => ({ x: s.x, z: s.z, radius: s.size }))]) {
     const ox = o.x - x, oz = o.z - z, back = -(ox * dx + oz * dz), side = -ox * dz + oz * dx, gap = Math.hypot(Math.max(0, -back, back - 15), Math.max(0, -5 - side, side - 7)) - o.radius;
     up = Math.max(up, (o.radius * 2 + .3) * (1 - smooth(0, 3, gap)));
   }
@@ -50,23 +50,36 @@ export function lift(x: number, z: number, angle: number, others: { x: number; z
 export function slope(x: number, z: number) { const e = .5; return { x: (height(x + e, z) - height(x - e, z)) / (2 * e), z: (height(x, z + e) - height(x, z - e)) / (2 * e) }; }
 
 function random(seed: number) { let x = seed; return () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) / 4294967296; }; }
-/** As primeiras pedras copiam a imagem de referência (coluna, linha, raio em pixels); as demais são sorteadas uma única vez. */
+/** Deformação da pedra a partir de uma esfera unitária, e o achatamento aplicado depois. Lados quase a prumo: a bolinha bate e volta, em vez de subir como numa rampa. */
+export const STONE_SCALE = [1.08, 1, .84] as const;
+export function stoneShape(x: number, y: number, z: number): [number, number, number] {
+  const s = (.93 + .11 * Math.sin(x * 3.1 + 1) * Math.cos(z * 2.7) + .06 * Math.sin(y * 5 + x * 2)) / (x ** 4 + y ** 4 + z ** 4) ** .25; return [x * s, y * s, z * s];
+}
+/** Abaixo disso é cascalho e pedra enterrada, rente ao chão: só desenho. Daí para cima a pedra sobra do chão e rebate. */
+export const SOLID_STONE = .85;
+/** Leque da linha até o círculo, em rad: por aqui passa o primeiro teco de cada um, então nenhuma pedra sobra do chão. */
+const FAN = .22;
+/** Obstáculos de verdade, poucos e grandes, sorteados uma única vez; depois as pedras da imagem de referência (coluna, linha, raio em pixels) e o cascalho. */
 export const STONES: Stone[] = (() => {
-  const rand = random(4177), px: [number, number, number][] = [[445, 797, 17], [345, 756, 15], [375, 664, 14], [1267, 689, 15], [1135, 649, 16], [1545, 746, 17], [1378, 786, 15], [1478, 581, 15], [1290, 550, 10], [495, 602, 11], [1437, 523, 14], [1258, 437, 15], [560, 832, 12], [905, 505, 5], [1060, 900, 10], [250, 880, 12], [640, 420, 5], [1200, 470, 6]];
-  const list = px.map(([x, y, r]) => { const g = groundAt(x, y); return { x: g.x, z: g.z, size: r * depthAt(-g.z) / FOCAL }; });
-  for (let i = 0; i < 330; i++) list.push({ x: ARENA.x + (rand() * 2 - 1) * (ARENA.halfX + 60), z: ARENA.z + (rand() * 2 - 1) * (ARENA.halfZ + 60), size: .16 + rand() * rand() * rand() * 1.05 });
-  return list.map(({ x, z, size }) => ({ x, y: height(x, z) + size * .25, z, size, turn: [rand() * .6, rand() * 6, rand() * .6] as [number, number, number] })).filter(s => {
+  const rand = random(4228), list: { x: number; z: number; size: number }[] = [], px: [number, number, number][] = [[445, 797, 17], [345, 756, 15], [375, 664, 14], [1267, 689, 15], [1135, 649, 16], [1545, 746, 17], [1378, 786, 15], [1478, 581, 15], [1290, 550, 10], [495, 602, 11], [1437, 523, 14], [1258, 437, 15], [560, 832, 12], [905, 505, 5], [1060, 900, 10], [250, 880, 12], [640, 420, 5], [1200, 470, 6]];
+  for (let tries = 0; list.length < 18 && tries < 4000; tries++) {
+    const x = ARENA.x + (rand() * 2 - 1) * ARENA.halfX, z = ARENA.z + (rand() * 2 - 1) * ARENA.halfZ, size = 1.4 + rand() * .45, ahead = LINE.z - z;
+    if (room(x, z) < 14 || Math.hypot(x - RING.x, z - RING.z) < RING.radius + 12 || Math.hypot(x - LINE.x, z - LINE.z) < 34) continue;
+    if (ahead > 0 && Math.abs(Math.atan2(x - LINE.x, ahead)) < FAN && z > RING.z) continue;
+    if (list.every(o => Math.hypot(o.x - x, o.z - z) > 34)) list.push({ x, z, size });
+  }
+  for (const [x, y, r] of px) { const g = groundAt(x, y); list.push({ x: g.x, z: g.z, size: Math.min(.8, r * depthAt(-g.z) / FOCAL) }); }
+  for (let i = 0; i < 330; i++) list.push({ x: ARENA.x + (rand() * 2 - 1) * (ARENA.halfX + 60), z: ARENA.z + (rand() * 2 - 1) * (ARENA.halfZ + 60), size: .16 + rand() * rand() * rand() * .64 });
+  return list.map(({ x, z, size }) => {
+    const solid = size >= SOLID_STONE, tilt = solid ? .2 : .3, turn = [rand() * tilt, rand() * 6, rand() * tilt] as [number, number, number];
+    return { x, y: height(x, z) + (solid ? 1.35 : Math.min(size * .25, .10 - size * STONE_SCALE[1] * .93)), z, size, turn };
+  }).filter(s => {
     const edge = room(s.x, s.z), toRing = Math.hypot(s.x - RING.x, s.z - RING.z) - RING.radius;
     if (Math.abs(s.x - LINE.x) < 9 && s.z > LINE.z - 22 && s.z < LINE.z + 30) return false; // lugar da mão
     if (toRing < 3 && s.size > .34) return false; // dentro do círculo só cascalho: a turma limpa antes de jogar
     return edge > s.size + .4 || edge < -CURB.width - s.size - .4;
   });
 })();
-/** Deformação da pedra a partir de uma esfera unitária, e o achatamento aplicado depois. */
-export const STONE_SCALE = [1, .62, .85] as const;
-export function stoneShape(x: number, y: number, z: number): [number, number, number] { const s = 1 + .13 * Math.sin(x * 3.1 + 1) * Math.cos(z * 2.7) + .08 * Math.sin(y * 5 + x * 2); return [x * s, y * s, z * s]; }
-/** Abaixo disso é cascalho: só desenho. */
-export const SOLID_STONE = .3;
 export const solidStones = STONES.filter(s => s.size >= SOLID_STONE && room(s.x, s.z) > 0);
 
 /** Contorno interno do meio-fio em passos curtos, com a normal para fora e o comprimento percorrido. */
