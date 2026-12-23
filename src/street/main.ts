@@ -5,7 +5,7 @@ import { environment, shared, SUN, useBaked } from './light.ts';
 import { createGround } from './ground.ts';
 import { createMarble, type Glass } from './marble.ts';
 import { Pull } from './gesture.ts';
-import { ARM_AXIS, gripCenter, shooterRadius, StreetHand, WRIST_AT } from './hand.ts';
+import { ARM_AXIS, type Grip, gripCenter, shooterRadius, StreetHand, WRIST_AT } from './hand.ts';
 import { height, RING, TOWN } from './field.ts';
 import { BAG, Match, type Outcome } from './match.ts';
 import { nailMaterial, skinMaterial } from './skin.ts';
@@ -105,14 +105,21 @@ async function run() {
   }
   const facing = (p: { x: number; z: number }) => { const s = match.spot(); return Math.atan2(p.x - s.x, s.z - p.z); };
   /** Coloca a mão e a câmera atrás da jogadeira da vez, voltadas para o meio do círculo. */
-  function turn() { angle = facing(RING); power = 0; shake = 0; tilt = 0; focus = 0; swing = null; firm = false; tip = ''; pointer = null; tall = +standing[match.who]; shadows = true; follow.z = 0; gauge(); raise(); adapt(); }
+  function turn() { angle = facing(RING); power = 0; shake = 0; tilt = 0; focus = 0; swing = null; firm = false; tip = ''; pointer = null; hand.hold(gripOf(held[match.who])); tall = +standing[match.who]; shadows = true; follow.z = 0; gauge(); raise(); adapt(); }
+  const gripOf = (e: Effect): Grip => e === 'reto' || e === 'volta' ? e : 'curva';
+  /** As mãos de Volta e Curva são montadas aos poucos, começando pela escolhida, e nunca durante a puxada ou o teco. */
+  const toBuild: Grip[] = ['volta', 'curva'];
+  function build() {
+    if (!toBuild.length || phase !== 'menu' && phase !== 'pass' && phase !== 'aim' && phase !== 'end' || pointer !== null || swing) return;
+    const now = gripOf(held[match.who]), next = toBuild.includes(now) ? now : toBuild[0]; if (hand.prepare(next, next === now ? 12 : phase === 'aim' ? 4 : 8)) { toBuild.splice(toBuild.indexOf(next), 1); dirty = shadows = true; }
+  }
   /** O punho sobe quando há meio-fio, lombada ou outra bolinha embaixo dele; depende da direção da mira. */
   function raise() { const a = match.from(angle + shake), b = tall ? match.from(angle + shake, true) : a; origin.x = a.x; origin.z = a.z; origin.y = mix(a.y, b.y, ease(tall)) - GRIP; }
   function turnTo(to: number) { if (phase !== 'aim') return; swing = { from: angle, to: angle + wrap(to - angle), at: performance.now() }; dirty = true; }
   function stance(up: boolean) { if (phase !== 'aim' || standing[match.who] === up) return; standing[match.who] = up; hud(); }
   /** Troca a pegada. Tocar de novo na curva muda o lado. */
   function hold(name: string) {
-    if (phase !== 'aim') return; const now = held[match.who], next: Effect = name === 'curva' ? now === 'direita' ? 'esquerda' : 'direita' : name === 'volta' ? 'volta' : 'reto'; held[match.who] = next;
+    if (phase !== 'aim') return; const now = held[match.who], next: Effect = name === 'curva' ? now === 'direita' ? 'esquerda' : 'direita' : name === 'volta' ? 'volta' : 'reto'; held[match.who] = next; hand.hold(gripOf(next)); shadows = true;
     tip = next === 'reto' ? 'Reto: segue em frente' : next === 'volta' ? 'Volta: bate e recua, perto do alvo' : `Curva para a ${next} · toque de novo: outro lado`; hud();
   }
   function start(stake: number) {
@@ -296,12 +303,12 @@ async function run() {
   /** Resolução conforme o ritmo do último teco. Só muda entre jogadas: realocar a imagem no meio do movimento dá engasgo. */
   function adapt() { if (frames > 40 && (slow > 24 && ratio > .6 || slow < 17.5 && ratio < 1)) { ratio = clamp(ratio + (slow > 24 ? -.14 : .07), .6, 1); resize(); } frames = 0; }
   function frame(now: number) {
-    const dt = Math.min(.08, (now - before) / 1000); before = now; update(now, dt); place(now, dt);
+    const dt = Math.min(.08, (now - before) / 1000); before = now; build(); update(now, dt); place(now, dt);
     if (dirty) {
       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
       renderer.render(scene, camera);
       if ((phase === 'charge' || phase === 'fly') && dt < .06) { slow = frames++ ? slow * .94 + dt * 60 : dt * 1000; }
-      const p = balls[shooter].mesh.position; Object.assign(loading.dataset, { ballX: p.x.toFixed(2), ballY: p.y.toFixed(2), ballZ: p.z.toFixed(2), angle: angle.toFixed(3), power: power.toFixed(2), tall: tall.toFixed(2), grip: `${Math.round(grip.ax)},${Math.round(grip.ay)}`, triangles: String(renderer.info.render.triangles), calls: String(renderer.info.render.calls) });
+      const p = balls[shooter].mesh.position; Object.assign(loading.dataset, { ballX: p.x.toFixed(2), ballY: p.y.toFixed(2), ballZ: p.z.toFixed(2), angle: angle.toFixed(3), hand: hand.grip, power: power.toFixed(2), tall: tall.toFixed(2), grip: `${Math.round(grip.ax)},${Math.round(grip.ay)}`, triangles: String(renderer.info.render.triangles), calls: String(renderer.info.render.calls) });
     }
     requestAnimationFrame(frame);
   }

@@ -247,4 +247,14 @@ As etapas 4 e 5 estão na `main` em `21f0e36`, com autorização de Vinicius.
 
 **Validação:** 68 testes de física, regras, gesto e mão; 13 de 13 no navegador, um deles repetido depois de corrigir o próprio teste, que saltava o dedo até a origem. No gesto novo isso é um empurrão.
 
-**Falta:** as mãos 3D de Volta e Curva, que por enquanto mostram a do Reto. **Não testado em celular físico.**
+**Mãos de Volta e Curva** (`hand.ts`, a partir das fotos de Vinicius, que não entram no repositório):
+- `hand.prepare(grip, ms)` monta uma pegada em fatias; `hand.hold(grip)` pede a troca, que só acontece com a mão parada. `build()` em `main.ts` faz isso no menu, na passagem de vez e na mira, nunca durante a puxada ou o teco. Até ficar pronta aparece a mão anterior.
+- Cada mão nova leva cerca de 1,6 s de cálculo neste ambiente. A pior fatia medida foi de 24 ms, e a primeira exibição custa 30 a 37 ms uma única vez.
+- Volta e Curva são parecidas no tamanho do celular: diferem no indicador e na abertura dos dedos.
+- `surface()` repete em fatias o `polygonize` de `sdf.ts`; vale unificar.
+
+**Validação das três mãos:** 70 testes de física, regras, gesto e mão. No navegador, 12 de 13 na bateria completa; o 13º achou um nome repetido (`data-hold`) entre um marcador interno e os botões. Corrigido o nome, ele e outros dois passaram.
+
+**A confirmar com Vinicius:** se o dedo do meio abre inteiro no estalo, como a mão aberta apoia no chão e se Curva muda o polegar conforme o lado.
+
+**Não testado em celular físico.**

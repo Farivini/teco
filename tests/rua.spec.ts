@@ -118,8 +118,8 @@ test('rua: escolher a pegada, trocar o lado da curva e atirar com ela', async ({
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), s = state(page), pick = (name: string) => page.locator(`[data-hold=${name}]`);
   await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; match.phase = 'play'; turn(); }); await expect(s).toHaveAttribute('data-phase', 'aim');
   for (const name of ['reto', 'volta', 'curva']) expect((await pick(name).boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(pick('reto')).toHaveAttribute('aria-pressed', 'true'); await pick('volta').tap(); await expect(pick('volta')).toHaveAttribute('aria-pressed', 'true'); await expect(pick('reto')).toHaveAttribute('aria-pressed', 'false');
-  await pick('curva').tap(); await expect(pick('curva')).toHaveText('Curva →'); await pick('curva').tap(); await expect(pick('curva')).toHaveText('← Curva'); await expect(page.locator('#hint')).toContainText('esquerda');
+  await expect(pick('reto')).toHaveAttribute('aria-pressed', 'true'); await pick('volta').tap(); await expect(pick('volta')).toHaveAttribute('aria-pressed', 'true'); await expect(pick('reto')).toHaveAttribute('aria-pressed', 'false'); await expect(s).toHaveAttribute('data-hand', 'volta', { timeout: 45_000 });
+  await pick('curva').tap(); await expect(pick('curva')).toHaveText('Curva →'); await pick('curva').tap(); await expect(pick('curva')).toHaveText('← Curva'); await expect(page.locator('#hint')).toContainText('esquerda'); await expect(s).toHaveAttribute('data-hand', 'curva', { timeout: 45_000 });
   for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowUp'); await page.keyboard.press('Space'); await expect(s).toHaveAttribute('data-shots', '1', { timeout: 25_000 });
   expect(await page.evaluate(() => (window as unknown as { teco: { match: any } }).teco.match.log[0].grip)).toBe('esquerda'); expect(errors).toEqual([]); await page.close();
 });

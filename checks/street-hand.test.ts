@@ -27,3 +27,16 @@ test('a burquinha encosta em indicador e polegar; o polegar abre no teco', () =>
   const idle = front(0, 0), charged = front(1, 0), flicked = front(0, 1); console.log({ recuo: +(charged - idle).toFixed(2), avanco: +(idle - flicked).toFixed(2) });
   assert.ok(charged > idle + .15, 'carregar recua o polegar'); assert.ok(flicked < idle - .8, 'o teco leva o polegar para a frente');
 });
+for (const grip of ['volta', 'curva'] as const) test(`pegada ${grip}: montada aos poucos, troca só com a mão parada, fechada e com a burquinha no mesmo lugar`, () => {
+  hand.pose(0, 0); const before = hand.grip; hand.hold(grip); hand.pose(0, 0); assert.equal(hand.grip, before, 'ainda não está pronta');
+  let slices = 1; while (!hand.prepare(grip, 8)) slices++; assert.ok(slices > 10, `${slices} fatias`); hand.pose(.5, 0); assert.equal(hand.grip, before, 'não troca no meio da carga'); hand.pose(0, 0); assert.equal(hand.grip, grip);
+  const g = hand.skin.geometry, pos = g.getAttribute('position'), index = g.index!.array, edges = new Map<number, number>(), p = new THREE.Vector3();
+  for (let i = 0; i < index.length; i += 3) for (let j = 0; j < 3; j++) { const a = index[i + j], b = index[i + (j + 1) % 3], k = Math.min(a, b) * pos.count + Math.max(a, b); edges.set(k, (edges.get(k) ?? 0) + 1); }
+  assert.equal([...edges.values()].filter(c => c % 2).length, 0, 'arestas abertas');
+  for (const [charge, release] of [[0, 0], [1, 0], [0, 1]]) {
+    hand.pose(charge, release); hand.root.updateMatrixWorld(true); hand.skin.skeleton.update(); let gap = Infinity, low = Infinity;
+    for (let i = 0; i < pos.count; i++) { hand.skin.getVertexPosition(i, p); assert.ok(Number.isFinite(p.x + p.y + p.z)); gap = Math.min(gap, p.distanceTo(gripCenter)); low = Math.min(low, p.y); }
+    if (!charge && !release) assert.ok(Math.abs(gap - shooterRadius) < .22, `folga ${gap - shooterRadius}`); assert.ok(low > -1.2, `chão ${low}`);
+  }
+  hand.pose(0, 0); hand.hold('reto'); hand.pose(0, 0); assert.equal(hand.grip, 'reto');
+});
