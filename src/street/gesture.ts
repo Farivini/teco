@@ -39,6 +39,11 @@ export class Pull {
     this.pushing = !!this.held; this.power = this.held?.power ?? power; this.side = (this.held ?? this.list.at(-1)!).x;
     return !!this.held && back <= this.held.back * .3;
   }
+  /** A cada quadro: parado, o dedo não gera eventos, e é aqui que se nota que o empurrão parou no meio. Verdadeiro se a força mudou. */
+  rest(now: number): boolean {
+    const last = this.list.at(-1)!; if (!this.held || now - last.t < PULL.window * 1.5) return false;
+    this.held = undefined; this.pushing = false; this.power = last.power; this.side = last.x; return true;
+  }
   /** Tirou o dedo: verdadeiro se é teco, falso se desistiu. */
   up(x: number, y: number, t: number): boolean {
     if (this.move(x, y, t) || this.held) return true;

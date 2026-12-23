@@ -34,3 +34,10 @@ test('empurrão que freia no meio volta a ser ajuste', () => { const r = trace([
 test('empurrão curto e rápido, com o dedo saindo no caminho, vale a força armada', () => { const r = trace([[0, 0], [400, 100], [650, 100], [700, 55]]); assert.ok(r.fired); near(r.power, full(100)); });
 test('toque sem puxar, ou empurrar sem ter armado, não atira', () => { assert.ok(!trace([[0, 0], [200, 3]]).fired); assert.ok(!trace([[0, 0], [90, -80]]).fired); });
 test('o dedão acompanha o dedo o tempo todo', () => { assert.ok(trace([[0, 0], [150, 15]], 60, false).cock > .05); near(trace([[0, 0], [300, 75], [500, 75]], 60, false).cock, .5, .02); });
+test('voltou rápido e parou no meio: a força passa a ser a do lugar onde o dedo parou, mesmo sem eventos', () => {
+  const p = new Pull(X, Y, 0, REACH); p.move(X, Y + 120, 300); assert.ok(!p.move(X, Y + 60, 380)); near(p.power, full(120)); assert.ok(!p.rest(400)); assert.ok(p.rest(500)); near(p.power, full(60)); assert.ok(!p.pushing);
+  assert.ok(!p.rest(600)); assert.ok(p.up(X, Y + 60, 900)); near(p.power, full(60));
+});
+test('notar a parada não perde eventos que chegaram atrasados', () => {
+  const p = new Pull(X, Y, 0, REACH); p.move(X, Y + 120, 300); p.move(X, Y + 60, 380); p.rest(520); assert.ok(p.move(X, Y - 5, 410)); near(p.power, full(120));
+});

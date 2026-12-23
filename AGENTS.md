@@ -243,4 +243,8 @@ As etapas 4 e 5 estão na `main` em `21f0e36`, com autorização de Vinicius.
 
 **Dedão 3D** (`hand.ts`): osso novo na junta do meio e correção de volume calculada na construção. `pose(charge, release)` arma e estala o polegar; `pose(0, 0)` continua igual à mão aprovada. Montar a mão ficou 20 a 35% mais lento, cerca de meio segundo neste ambiente. No meio do estalo há uma prega de pele sob o polegar por poucos quadros.
 
+**Correções depois de `8e23fe1`** (enviado com 2 testes de navegador falhando, por engano de Claude): em tela pequena deitada a pega esquerda cobria o botão Mão Firme, que foi para baixo do placar; e o medidor ficava no valor antigo quando o dedo voltava rápido e parava no meio (`Pull.rest`). Um teste novo confere que nenhum controle cobre outro em 568x320.
+
+**Validação:** 68 testes de física, regras, gesto e mão; 13 de 13 no navegador, um deles repetido depois de corrigir o próprio teste, que saltava o dedo até a origem. No gesto novo isso é um empurrão.
+
 **Falta:** as mãos 3D de Volta e Curva, que por enquanto mostram a do Reto. **Não testado em celular físico.**

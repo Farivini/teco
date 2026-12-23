@@ -45,6 +45,13 @@ test('rua: joga do meio-fio, tira a última e termina a partida', async ({ brows
   // Só resta uma burquinha, perto da borda; a jogadeira está encostada no meio-fio do fundo.
   await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; match.phase = 'play'; match.inRing.slice(1).forEach((m: any) => { m.place = 'bag'; }); Object.assign(match.inRing[0], { x: .4, z: -195, radius: 1.5 }); match.rest[0] = { x: 20, z: -317.4 }; match.focus[0] = 3; turn(); });
   await expect(state).toHaveAttribute('data-ring', '1');
+  // Tela pequena, tudo à vista de uma vez: nenhum controle cobre outro.
+  for (const side of ['left', 'right']) expect(await page.evaluate(side => {
+    const edges = [...document.querySelectorAll<HTMLElement>('.edge')], kept = edges.map(e => [e.hidden, e.dataset.side] as const); edges.forEach(e => { e.hidden = false; e.dataset.side = side; });
+    const list = [...document.querySelectorAll<HTMLElement>('#turn, #points, #force, #stance, #hold, #firm, .edge, .grip, nav')].filter(e => e.getClientRects().length).map(e => ({ id: e.id || e.tagName, r: e.getBoundingClientRect() }));
+    edges.forEach((e, i) => { e.hidden = kept[i][0]; e.dataset.side = kept[i][1]; });
+    return [...list.filter(({ r }) => r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight).map(a => a.id + ' fora'), ...list.flatMap((a, i) => list.slice(i + 1).filter(b => a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom).map(b => `${a.id} × ${b.id}`))];
+  }, side)).toEqual([]);
   // Com a Mão Firme não há tremor: um teco reto tem de bastar.
   await page.locator('#firm').tap(); await flick(page, 1);
   await expect(page.locator('#end')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#total')).toHaveText(/ganhou|Empate/); await page.locator('#again').tap(); await expect(page.locator('#pass')).toBeVisible(); await expect(state).toHaveAttribute('data-ring', '6');
@@ -70,10 +77,10 @@ test('rua: girar não atira, dá para reduzir e desistir, seta vira para o rival
   await expect.poll(() => read(page, 'angle'), { timeout: 20_000 }).toBeGreaterThan(first + Math.PI); await expect(s).toHaveAttribute('data-phase', 'aim'); await expect(s).toHaveAttribute('data-shots', '0');
   await page.locator('#toRing').tap(); await expect.poll(async () => Math.abs(await read(page, 'angle') - first), { timeout: 20_000 }).toBeLessThan(.01);
   await page.locator('#toRival').tap(); await expect.poll(async () => Math.abs(Math.sin(await read(page, 'angle') - Math.atan2(60.3, -20))), { timeout: 20_000 }).toBeLessThan(.01);
-  // Pegar, puxar, reduzir e desistir.
+  // Pegar, puxar, voltar rápido e parar no meio (a força acompanha), e desistir voltando devagar: rápido seria um empurrão.
   const p = await hand(page); await f.down(p); await expect(s).toHaveAttribute('data-phase', 'charge'); expect(await power()).toBe(0);
   await f.move({ x: p.x, y: p.y + 120 }); await expect.poll(power).toBeGreaterThan(60); const high = await power(); await f.move({ x: p.x, y: p.y + 60 }); await expect.poll(power).toBeLessThan(high - 20); expect(await power()).toBeGreaterThan(10);
-  await f.move({ x: p.x, y: p.y + 6 }); await expect.poll(power).toBe(0); await expect(page.locator('#hint')).toContainText('desistir'); await f.up(); await expect(s).toHaveAttribute('data-phase', 'aim'); await expect(s).toHaveAttribute('data-shots', '0');
+  for (let d = 56; d >= 4; d -= 4) { await f.move({ x: p.x, y: p.y + d }); await page.waitForTimeout(40); } await expect.poll(power).toBe(0); await expect(s).toHaveAttribute('data-phase', 'charge'); await expect(page.locator('#hint')).toContainText('desistir'); await f.up(); await expect(s).toHaveAttribute('data-phase', 'aim'); await expect(s).toHaveAttribute('data-shots', '0');
   await page.locator('#high').tap(); await expect(s).toHaveAttribute('data-tall', '1.00', { timeout: 20_000 }); await flick(page, .5); await expect(s).toHaveAttribute('data-shots', '1', { timeout: 20_000 });
   expect(await page.evaluate(() => (window as unknown as { teco: { match: any } }).teco.match.log[0].up)).toBe(true); expect(errors).toEqual([]); await page.close();
 });

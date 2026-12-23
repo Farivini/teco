@@ -216,6 +216,7 @@ async function run() {
       const want = +standing[match.who]; if (tall !== want) { tall = clamp(tall + Math.sign(want - tall) * dt / .3); raise(); dirty = shadows = true; }
       if (swing) { const t = clamp((now - swing.at) / 350); angle = mix(swing.from, swing.to, ease(t)); if (t === 1) { angle = wrap(angle); swing = null; } raise(); dirty = shadows = true; }
     }
+    if (phase === 'charge' && finger?.rest(now)) { power = finger.power; angle = pressAngle - finger.side * FINE; coach(); gauge(); click(); }
     if (phase === 'charge') { tremor(now); if (tilt) tilt *= Math.exp(-dt * 12); dirty = shadows = true; }
     else if (phase === 'flick') {
       dirty = shadows = true;
