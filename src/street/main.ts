@@ -10,7 +10,7 @@ import { height, RING, TOWN } from './field.ts';
 import { BAG, Match, type Outcome } from './match.ts';
 import { nailMaterial, skinMaterial } from './skin.ts';
 import { createScenery } from './scenery.ts';
-import { GRIP, SHOOTER_RADIUS, STAND, prepare, TICK, type Round } from './round.ts';
+import { GRIP, SHOOTER_RADIUS, STAND, prepare, TICK, type Round, EFFECT, type Effect } from './round.ts';
 import { calm, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
 
@@ -76,7 +76,7 @@ async function run() {
   /** `angle` é onde o jogador mira; `shake` é o tremor somado agora. O teco sai na soma dos dois. */
   let shake = 0, firm = false, gentle = 1;
   /** Postura escolhida por cada um, e a transição entre elas: 0 agachado, 1 de pé. */
-  const standing = PLAYERS.map(() => false); let tall = 0, tilt = 0, focus = 0, swing: { from: number; to: number; at: number } | null = null;
+  const standing = PLAYERS.map(() => false), held: Effect[] = PLAYERS.map(() => 'reto'); let tip = ''; let tall = 0, tilt = 0, focus = 0, swing: { from: number; to: number; at: number } | null = null;
   /** Dedo na tela: girando o corpo ou puxando a mão. `cock` é quanto o dedão está armado. */
   let mode: 'look' | 'pull' = 'look', finger: Pull | undefined, cock = 0, notch = 0, snapping = 55;
   let help = false; try { help = localStorage.getItem('teco.ajuda') === '1'; } catch { /* sem armazenamento */ }
@@ -92,6 +92,7 @@ async function run() {
     const offer = match.canFirm && (phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'return'); if (!offer && phase !== 'fly') firm = false; $('firm').hidden = !offer; $('firm').setAttribute('aria-pressed', String(firm)); $('force').classList.toggle('firm', firm);
     document.body.classList.toggle('idle', !playing); const ready = phase === 'aim'; document.body.classList.toggle('ready', ready); document.body.classList.toggle('pulling', phase === 'charge'); coach();
     $('low').setAttribute('aria-pressed', String(!standing[match.who])); $('high').setAttribute('aria-pressed', String(standing[match.who]));
+    const now = held[match.who]; document.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach(b => { const curve = b.dataset.hold === 'curva', on = curve ? now === 'esquerda' || now === 'direita' : b.dataset.hold === now; b.setAttribute('aria-pressed', String(on)); if (curve) { b.textContent = on ? now === 'esquerda' ? '← Curva' : 'Curva →' : 'Curva'; b.setAttribute('aria-label', on ? `Curva para a ${now}` : 'Curva'); } });
     Object.assign(loading.dataset, { phase, who: String(match.who), stage: match.phase, shots: String(match.log.length), ring: String(match.inRing.length), totals: `${match.total(0)}-${match.total(1)}`, last: last?.kind ?? '' });
   }
   /** Estalinhos ao armar, um a cada quarto da força, mais agudos perto do fim. */
@@ -99,16 +100,21 @@ async function run() {
   function gauge() { $('power').style.transform = `scaleX(${power})`; $('power').parentElement!.setAttribute('aria-valuenow', String(Math.round(power * 100))); }
   /** Texto de ajuda: o gesto nas primeiras jogadas, e como desistir enquanto a mão está presa. */
   function coach() {
-    const text = phase === 'charge' ? (power ? '' : 'Puxe para trás · volte devagar para desistir') : phase === 'aim' && match.log.length < 4 ? 'Arraste para virar · puxe o dedão e empurre' : '';
+    const text = phase === 'charge' ? (power ? '' : 'Puxe para trás · volte devagar para desistir') : phase === 'aim' && tip ? tip : phase === 'aim' && match.log.length < 4 ? 'Arraste para virar · puxe o dedão e empurre' : '';
     if ($('hint').textContent !== text) $('hint').textContent = text;
   }
   const facing = (p: { x: number; z: number }) => { const s = match.spot(); return Math.atan2(p.x - s.x, s.z - p.z); };
   /** Coloca a mão e a câmera atrás da jogadeira da vez, voltadas para o meio do círculo. */
-  function turn() { angle = facing(RING); power = 0; shake = 0; tilt = 0; focus = 0; swing = null; firm = false; pointer = null; tall = +standing[match.who]; shadows = true; follow.z = 0; gauge(); raise(); adapt(); }
+  function turn() { angle = facing(RING); power = 0; shake = 0; tilt = 0; focus = 0; swing = null; firm = false; tip = ''; pointer = null; tall = +standing[match.who]; shadows = true; follow.z = 0; gauge(); raise(); adapt(); }
   /** O punho sobe quando há meio-fio, lombada ou outra bolinha embaixo dele; depende da direção da mira. */
   function raise() { const a = match.from(angle + shake), b = tall ? match.from(angle + shake, true) : a; origin.x = a.x; origin.z = a.z; origin.y = mix(a.y, b.y, ease(tall)) - GRIP; }
   function turnTo(to: number) { if (phase !== 'aim') return; swing = { from: angle, to: angle + wrap(to - angle), at: performance.now() }; dirty = true; }
   function stance(up: boolean) { if (phase !== 'aim' || standing[match.who] === up) return; standing[match.who] = up; hud(); }
+  /** Troca a pegada. Tocar de novo na curva muda o lado. */
+  function hold(name: string) {
+    if (phase !== 'aim') return; const now = held[match.who], next: Effect = name === 'curva' ? now === 'direita' ? 'esquerda' : 'direita' : name === 'volta' ? 'volta' : 'reto'; held[match.who] = next;
+    tip = next === 'reto' ? 'Reto: segue em frente' : next === 'volta' ? 'Volta: bate e recua, perto do alvo' : `Curva para a ${next} · toque de novo: outro lado`; hud();
+  }
   function start(stake: number) {
     // Nas duas primeiras partidas do aparelho a mão treme pela metade; o cartão avisa.
     let played = 9; try { played = Number(localStorage.getItem('teco.partidas') ?? 0); localStorage.setItem('teco.partidas', String(played + 1)); } catch { /* sem armazenamento */ }
@@ -179,7 +185,7 @@ async function run() {
   canvas.addEventListener('pointerup', e => { if (pointer !== e.pointerId) return; pointer = null; if (phase === 'charge') pull(e, true); });
   canvas.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); });
   canvas.addEventListener('pointercancel', cancel); canvas.addEventListener('lostpointercapture', e => { if (pointer === e.pointerId) cancel(); }); addEventListener('blur', cancel);
-  // Teclado: setas viram e dão força, espaço solta, Esc desiste, C muda a postura, Q alterna rival e círculo
+  // Teclado: setas viram e dão força, espaço solta, Esc desiste, C muda a postura, 1 a 3 a pegada (3 de novo troca o lado), Q alterna rival e círculo
   addEventListener('keydown', e => {
     if (pointer !== null || phase !== 'aim' && phase !== 'charge') return; const rival = match.rest[1 - match.who];
     if (e.key === 'Escape') cancel();
@@ -187,9 +193,11 @@ async function run() {
     else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (phase === 'aim') { if (e.key === 'ArrowDown') return; arm(); } power = cock = clamp(power + (e.key === 'ArrowUp' ? .05 : -.05)); if (power < .05) cancel(); coach(); gauge(); dirty = true; }
     else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); if (!e.repeat && phase === 'charge' && power) shoot(); }
     else if (e.key === 'c' || e.key === 'C') stance(!standing[match.who]);
+    else if (e.key === '1' || e.key === '2' || e.key === '3') hold(['reto', 'volta', 'curva'][Number(e.key) - 1]);
     else if ((e.key === 'q' || e.key === 'Q') && rival) turnTo(Math.abs(wrap(facing(rival) - angle)) < .1 ? facing(RING) : facing(rival));
   });
   $('low').onclick = () => stance(false); $('high').onclick = () => stance(true);
+  document.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach(b => b.onclick = () => { hold(b.dataset.hold!); b.blur(); });
   $('toRival').onclick = () => { const r = match.rest[1 - match.who]; if (r) turnTo(facing(r)); }; $('toRing').onclick = () => turnTo(facing(RING));
   const assist = () => $('help').setAttribute('aria-pressed', String(help)); assist();
   $('help').onclick = () => { help = !help; assist(); try { localStorage.setItem('teco.ajuda', help ? '1' : '0'); } catch { /* sem armazenamento */ } };
@@ -211,7 +219,7 @@ async function run() {
     if (phase === 'charge') { tremor(now); if (tilt) tilt *= Math.exp(-dt * 12); dirty = shadows = true; }
     else if (phase === 'flick') {
       dirty = shadows = true;
-      if (now - since > snapping) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who]); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
+      if (now - since > snapping) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who]); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'fly' && round) {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
       let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve
@@ -259,8 +267,8 @@ async function run() {
     let used = 0; for (const { mesh, glow } of balls) if (mesh.visible) { const p = mesh.position; shared.marbles.value[used].set(p.x, p.y, p.z, mesh.scale.x); shared.glass.value[used++].copy(glow); } shared.marbleCount.value = used;
 
     // Ajuda de mira, desligada por padrão: risco curto à frente da mão e, de pé, onde a burquinha vai cair
-    const guide = help && (phase === 'aim' || phase === 'charge'), sin = Math.sin(angle + shake), cos = Math.cos(angle + shake), up2 = standing[match.who];
-    dots.forEach((d, i) => { const fall = i === 3, t = fall ? STAND.near + (STAND.far - STAND.near) * power : 6 + i * 5, x = origin.x + sin * t, z = origin.z - cos * t; d.visible = guide && (fall ? up2 && power > 0 : !up2); if (d.visible) { d.position.set(x, height(x, z) + .16, z); d.scale.setScalar(fall ? 2.6 : .8); } });
+    const guide = help && (phase === 'aim' || phase === 'charge'), sin = Math.sin(angle + shake), cos = Math.cos(angle + shake), up2 = standing[match.who], bow = held[match.who] === 'direita' ? 1 : held[match.who] === 'esquerda' ? -1 : 0;
+    dots.forEach((d, i) => { const fall = i === 3, t = fall ? STAND.near + (STAND.far - STAND.near) * power : 6 + i * 5, bent = bow * EFFECT.bend * t * t / 2, x = origin.x + sin * t + cos * bent, z = origin.z - cos * t + sin * bent; d.visible = guide && (fall ? up2 && power > 0 : !up2); if (d.visible) { d.position.set(x, height(x, z) + .16, z); d.scale.setScalar(fall ? 2.6 : .8); } });
     // Câmera: olho atrás da mão; em voo, acompanha a burquinha de perto
     const want = phase === 'charge' && power ? 1 : 0; if (Math.abs(want - focus) > .002) { focus += (want - focus) * (1 - Math.exp(-dt * 9)); dirty = true; } else focus = want;
     camera.fov = (portrait ? FOV.portrait : FOV.landscape) * mix(1, FOV.focus, focus); camera.updateProjectionMatrix();

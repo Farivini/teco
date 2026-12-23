@@ -22,6 +22,14 @@ export const SHOOTER_RADIUS = 1.5, SIZES = [{ radius: 1.1, chance: .3 }, { radiu
 export const TICK = 1 / 240;
 /** De pé: altura (cm) da mão acima da pegada no chão, distância (cm) onde a burquinha cai na menor e na maior força, e tempo de voo (s): o menor e o que cresce por metro. */
 export const STAND = { hand: 76, near: 25, far: 240, time: .09, longer: .085 };
+/**
+ * O jeito de segurar dá um efeito à jogadeira, até ela bater em algo. `reto`: rola e segue em frente. `volta`: escorrega girando
+ * para trás e recua depois do choque. `esquerda`/`direita`: o caminho entorta. São rotações de verdade com o efeito exagerado e
+ * regular, para dar para aprender: a curva é o mesmo arco com qualquer força.
+ */
+export type Effect = 'reto' | 'volta' | 'esquerda' | 'direita';
+/** back: rotação para trás (m/s na superfície); slip: atrito enquanto escorrega; keep: fração do embalo que sobra no choque; pull: recuo (m/s); bend: curvatura (1/cm); fast: força máxima (m/s) de cada um. */
+export const EFFECT = { back: 2.6, slip: .03, keep: .25, pull: 1.7, bend: .0014, fast: { reto: 9.5, volta: 9.5, curva: 9.5 } };
 /** Massa (kg) por cm³ de raio ao cubo: todas são do mesmo vidro, então o peso acompanha o tamanho. */
 const GLASS = .0105;
 /** Unidades do Rapier por metro, e centímetros por unidade. */
@@ -102,6 +110,10 @@ export class Round {
   private handles = new Map<number, number>();
   private speeds: number[] = [];
   private hard: Set<number>;
+  private effect: Effect = 'reto';
+  /** O efeito ainda vale: a jogadeira não bateu em nada. */
+  private live = false;
+  private way = { x: 0, z: -1 };
 
   constructor(start: Vec, shooterRadius: number, targets: Target[], ring: Ring, tuning = TUNING) {
     this.start = start; this.radii = [shooterRadius, ...targets.map(t => t.radius)]; this.ring = ring; this.tuning = tuning;
@@ -126,14 +138,15 @@ export class Round {
   get remaining() { return this.out.slice(1).filter(o => !o).length; }
 
   /** angle: 0 = -z, positivo para a direita. standing: jogado de pé, a força é a distância da queda. */
-  fire(from: Vec, angle: number, power: number, standing = false) {
-    if (this.running) return false;
-    const { slow, fast } = this.tuning, k = Math.max(0, Math.min(1, power)), reach = (STAND.near + (STAND.far - STAND.near) * k) / 100, flight = STAND.time + STAND.longer * reach, v = (standing ? reach / flight : slow + (fast - slow) * k) * M, b = this.bodies[0], r = this.radii[0] / CM;
+  fire(from: Vec, angle: number, power: number, standing = false, effect: Effect = 'reto') {
+    if (this.running) return false; this.effect = effect; this.live = effect !== 'reto'; this.way = { x: Math.sin(angle), z: -Math.cos(angle) };
+    const { slow } = this.tuning, fast = Math.min(this.tuning.fast, EFFECT.fast[effect === 'reto' || effect === 'volta' ? effect : 'curva']), k = Math.max(0, Math.min(1, power)), reach = (STAND.near + (STAND.far - STAND.near) * k) / 100, flight = STAND.time + STAND.longer * reach, v = (standing ? reach / flight : slow + (fast - slow) * k) * M, b = this.bodies[0], r = this.radii[0] / CM;
     b.setEnabled(true); b.setTranslation({ x: from.x / CM, y: from.y / CM, z: from.z / CM }, true); b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
     // Com a mão elevada o teco sai inclinado para baixo, para tocar o chão à mesma distância de um teco rasteiro.
     const usual = (GRIP - this.radii[0]) / 100, drop = (from.y - height(from.x, from.z) - this.radii[0]) / 100, dip = standing ? drop / flight - 9.81 * flight / 2 : .12 + Math.max(0, drop - usual) / Math.sqrt(2 * usual / 9.81);
     b.setLinvel({ x: Math.sin(angle) * v, y: -dip * M, z: -Math.cos(angle) * v }, true);
     const spin = standing ? .15 : .8; b.setAngvel({ x: -Math.cos(angle) * v / r * spin, y: 0, z: -Math.sin(angle) * v / r * spin }, true);
+    if (effect === 'volta') { const w = EFFECT.back * M / r, c = b.collider(0); b.setAngvel({ x: Math.cos(angle) * w, y: 0, z: Math.sin(angle) * w }, true); c.setFriction(EFFECT.slip); c.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min); }
     this.count = 0; this.touched.clear(); this.running = true; this.ticks = 0; this.quiet.fill(0); return true;
   }
   step() {
@@ -143,9 +156,12 @@ export class Round {
       if (!b.isEnabled() || b.isSleeping()) { this.speeds[i] = 0; return; }
       const p = b.translation(), v = b.linvel(), w = b.angvel(), s = Math.hypot(v.x, v.z);
       this.speeds[i] = Math.hypot(v.x, v.y, v.z) / M;
+      if (!i && this.live && this.effect !== 'volta' && s > .3 * M) { // curva: a direção gira conforme o caminho andado
+        const turn = EFFECT.bend * s * CM * TICK * (this.effect === 'direita' ? 1 : -1), c = 1 - turn * turn / 2, n = turn; [v.x, v.z] = [v.x * c - v.z * n, v.x * n + v.z * c]; b.setLinvel(v, true);
+      }
       if (p.y - this.floor(i, p) < .015 && s > 1e-4) { // resistência da terra ao rolamento
         const k = Math.max(0, 1 - this.tuning.roll * M * TICK / s);
-        b.setLinvel({ x: v.x * k, y: v.y, z: v.z * k }, true); b.setAngvel({ x: w.x * k, y: w.y * .995, z: w.z * k }, true);
+        b.setLinvel({ x: v.x * k, y: v.y, z: v.z * k }, true); if (i || !this.live || this.effect !== 'volta') b.setAngvel({ x: w.x * k, y: w.y * .995, z: w.z * k }, true);
       }
     });
     this.world.step(this.queue);
@@ -156,6 +172,7 @@ export class Round {
     });
     this.queue.drainCollisionEvents((a, b, started) => {
       const i = this.handles.get(a), j = this.handles.get(b); if (!started) return;
+      if (this.live && (i === 0 || j === 0) && (i !== undefined && j !== undefined || this.hard.has(i === undefined ? a : b))) this.strike(i !== undefined && j !== undefined);
       if (i === undefined || j === undefined) { const k = i ?? j, speed = k === undefined ? 0 : this.speeds[k]; if (speed > .25 && this.hard.has(i === undefined ? a : b)) this.hits.push({ type: 'stone', speed }); else if (speed > 2 && this.ticks > 60) this.hits.push({ type: 'dirt', speed }); return; }
       if (!i || !j) this.touched.add(i + j);
       const speed = Math.max(this.speeds[i], this.speeds[j]); if (speed > .04) this.hits.push({ type: 'glass', speed });
@@ -172,6 +189,11 @@ export class Round {
       if (this.quiet[i] > 16) { b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); b.sleep(); } else still = false;
     });
     if (still || this.ticks > 240 * 12) this.running = false;
+  }
+  /** Bateu: o efeito acaba. Na `volta`, contra outra burquinha, a jogadeira perde o embalo e recua por onde veio. */
+  private strike(glass: boolean) {
+    this.live = false; if (this.effect !== 'volta') return; const b = this.bodies[0], c = b.collider(0), v = b.linvel(), r = this.radii[0] / CM; c.setFriction(.3); c.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average); if (!glass) return;
+    const x = v.x * EFFECT.keep - this.way.x * EFFECT.pull * M, z = v.z * EFFECT.keep - this.way.z * EFFECT.pull * M; b.setLinvel({ x, y: Math.min(v.y, 0), z }, true); b.setAngvel({ x: z / r, y: 0, z: -x / r }, true);
   }
   /** Direção do meio do círculo: a mira parte daqui e o jogador escolhe o alvo. */
   center(from: Vec) { return Math.atan2(this.ring.x - from.x, from.z - this.ring.z); }

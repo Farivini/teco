@@ -1,5 +1,5 @@
 import { height, lift, LINE } from './field.ts';
-import { dice, drawSize, GRIP, Round, scatter, SHOOTER_RADIUS, STAND, TUNING, type Ring, type Target, type Vec } from './round.ts';
+import { dice, drawSize, GRIP, Round, scatter, SHOOTER_RADIUS, STAND, TUNING, type Effect, type Ring, type Target, type Vec } from './round.ts';
 import { FIRM, FULL } from './nerve.ts';
 
 /**
@@ -8,7 +8,7 @@ import { FIRM, FULL } from './nerve.ts';
  */
 export const BAG = 7;
 export type Marble = { id: number; radius: number; x: number; z: number; place: 'ring' | 'bag'; /** de quem é agora, quando está no saquinho */ holder: number; /** ganha nesta partida */ won: boolean };
-export type Shot = { angle: number; power: number; /** Mão Firme */ firm?: true; /** jogado de pé */ up?: true };
+export type Shot = { angle: number; power: number; /** Mão Firme */ firm?: true; /** jogado de pé */ up?: true; /** pegada com efeito */ grip?: Exclude<Effect, 'reto'> };
 export type Outcome = {
   kind: 'order' | 'again' | 'pass' | 'inside' | 'end'; who: number;
   taken: number; stolen: number; returned: number;
@@ -57,11 +57,11 @@ export class Match {
   from(angle: number, standing = false): Vec { const { x, z } = this.spot(); return { x, y: GRIP + height(x, z) + (standing ? STAND.hand : lift(x, z, angle, this.others())), z }; }
 
   get canFirm() { return this.phase === 'play' && this.focus[this.who] >= FULL; }
-  fire(angle: number, power: number, firm = false, standing = false) {
+  fire(angle: number, power: number, firm = false, standing = false, effect: Effect = 'reto') {
     firm &&= this.canFirm; this.firm = firm; if (firm) this.focus[this.who] = 0;
     // Arredondado para que o mesmo teco possa ser refeito a partir de um texto curto.
-    const shot: Shot = { angle: Math.round(angle * 1e4) / 1e4, power: Math.round(power * 1e3) / 1e3, ...(firm && { firm }), ...(standing && { up: true }) }, rivals = this.rivals(), marbles = this.inRing, from = this.from(shot.angle, standing);
-    this.round = new Round(from, SHOOTER_RADIUS, this.others(), this.ring, firm ? { ...TUNING, ...FIRM } : TUNING); this.round.fire(from, shot.angle, shot.power, standing); this.log.push(shot);
+    const shot: Shot = { angle: Math.round(angle * 1e4) / 1e4, power: Math.round(power * 1e3) / 1e3, ...(firm && { firm }), ...(standing && { up: true }), ...(effect !== 'reto' && { grip: effect }) }, rivals = this.rivals(), marbles = this.inRing, from = this.from(shot.angle, standing);
+    this.round = new Round(from, SHOOTER_RADIUS, this.others(), this.ring, firm ? { ...TUNING, ...FIRM } : TUNING); this.round.fire(from, shot.angle, shot.power, standing, effect); this.log.push(shot);
     /** Corpo da simulação → jogador (0…) ou burquinha (players + id). */
     this.ids = [this.who, ...rivals, ...marbles.map(m => this.players + m.id)]; return this.round;
   }

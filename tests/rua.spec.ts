@@ -33,7 +33,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }
     // Menu no meio da partida não perde o jogo.
     await page.locator('#go').tap(); await expect(state).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 });
     await page.locator('#reset').tap(); await expect(page.locator('#menu')).toBeVisible(); await page.locator('#resume').tap(); await expect(state).toHaveAttribute('data-phase', 'aim'); await expect(state).toHaveAttribute('data-shots', '1');
-    const boxes = await page.locator('#turn, #points, #force, #stance, #grip, #gripLeft, nav').evaluateAll(list => list.filter(e => e.getClientRects().length).map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
+    const boxes = await page.locator('#turn, #points, #force, #stance, #hold, #grip, #gripLeft, nav').evaluateAll(list => list.filter(e => e.getClientRects().length).map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
     for (const [l, t, r, b] of boxes) { expect(l).toBeGreaterThanOrEqual(0); expect(t).toBeGreaterThanOrEqual(0); expect(r).toBeLessThanOrEqual(viewport.width); expect(b).toBeLessThanOrEqual(viewport.height); }
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) { const [a, b] = [boxes[i], boxes[j]]; expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false); }
     expect(errors).toEqual([]); await page.close();
@@ -106,3 +106,13 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }
     expect(Math.abs(await page.evaluate(() => (window as unknown as { teco: { match: any } }).teco.match.log[0].power) - armed)).toBeLessThan(.03); expect(errors).toEqual([]); await page.close();
   });
 }
+test('rua: escolher a pegada, trocar o lado da curva e atirar com ela', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), s = state(page), pick = (name: string) => page.locator(`[data-hold=${name}]`);
+  await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; match.phase = 'play'; turn(); }); await expect(s).toHaveAttribute('data-phase', 'aim');
+  for (const name of ['reto', 'volta', 'curva']) expect((await pick(name).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(pick('reto')).toHaveAttribute('aria-pressed', 'true'); await pick('volta').tap(); await expect(pick('volta')).toHaveAttribute('aria-pressed', 'true'); await expect(pick('reto')).toHaveAttribute('aria-pressed', 'false');
+  await pick('curva').tap(); await expect(pick('curva')).toHaveText('Curva →'); await pick('curva').tap(); await expect(pick('curva')).toHaveText('← Curva'); await expect(page.locator('#hint')).toContainText('esquerda');
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowUp'); await page.keyboard.press('Space'); await expect(s).toHaveAttribute('data-shots', '1', { timeout: 25_000 });
+  expect(await page.evaluate(() => (window as unknown as { teco: { match: any } }).teco.match.log[0].grip)).toBe('esquerda'); expect(errors).toEqual([]); await page.close();
+});

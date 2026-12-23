@@ -217,3 +217,30 @@ Estas respostas substituem as interpretações anotadas nas etapas 3 e 4.
 **Balanço:** a simulação agora inclui o tremor. Da linha, com 70% de força, 48% dos tecos tiram algo (eram 71% a 98 cm); com 100%, 35%; Mão Firme, 51%, com 88 burquinhas contra 55 em 100 tecos; de pé, 38%. O primeiro teco ficou mais difícil, mas as partidas entre robôs não ficaram mais longas.
 
 **Validação:** 30 testes de física e regras e 10 de navegador passaram. **Não testado em celular físico.**
+
+### 2026-12-23 — Claude — etapa 6 (gesto do dedão e três pegadas), em andamento
+As etapas 4 e 5 estão na `main` em `21f0e36`, com autorização de Vinicius.
+
+**Decidido por Vinicius:** o dedo na tela é o dedão: segura a mão, arrasta para trás e solta como num teco de verdade, com uma mão, em pé ou deitado. São três jeitos de segurar, cada um com um efeito na bolinha. Mais força não pode ser mais fácil de matar.
+
+**Gesto** (`gesture.ts`, `checks/street-gesture.test.ts`):
+- Empurrar para a frente atira quando o dedo passa pela burquinha; tirar o dedo também atira. Voltar devagar reduz ou desiste. A força vem só do recuo, nunca da velocidade.
+- O limite de velocidade do empurrão cresce com o recuo, para desistir de um recuo longo não atirar.
+- O navegador não manda eventos com o dedo parado: a posição num instante é a do último evento anterior a ele. Ignorar isso fazia o teco sair com cerca de metade da força armada.
+- Folga lateral em cone, porque o dedão anda em arco. Deitado, uma pega de cada lado. Um clique a cada quarto de força.
+
+**Pegadas** (`EFFECT` e `Effect` em `round.ts`, `Shot.grip` no `log`):
+- `reto`: rola e segue em frente. `volta`: escorrega e, ao bater em outra burquinha, recua. `esquerda`/`direita`: o caminho é um arco igual com qualquer força. O efeito acaba no primeiro choque.
+- São efeitos ajustados para jogar, não física pura: só com a rotação real a `volta` não recuava. O recuo (`pull`) precisa vencer o raio do círculo; com 1,0 m/s a jogadeira ficava presa dentro e a pegada ganhava 3% das partidas.
+- Na tela, a escolha é por jogador e fica guardada até trocar. Tocar de novo em Curva muda o lado. Teclado: 1, 2 e 3.
+
+**Balanço** (robôs, erro de mira de 1,5°, ou 2 a 2,2° na curva, que é suposição de Claude):
+- Cerca de 105 partidas por par, cada robô preso a uma pegada: volta × reto 48%, volta × curva 42%, curva × reto 37%. Margem de uns 10 pontos.
+- Com uma burquinha tapando o alvo, a curva tira em 30 a 48% dos tecos; reto e volta, em 10 a 24%.
+- Reto, 100 tecos por ponto: a 50 e a 100 cm da borda, o melhor é 50 a 60% de força, e força total rende menos. Da linha, de 50 a 100% de força o resultado fica entre 35 e 47%, sem tendência clara.
+
+**Interpretações de Claude, a confirmar:** qual pegada das fotos dá qual efeito, os nomes Reto, Volta e Curva, e o lado da curva escolhido por toque.
+
+**Dedão 3D** (`hand.ts`): osso novo na junta do meio e correção de volume calculada na construção. `pose(charge, release)` arma e estala o polegar; `pose(0, 0)` continua igual à mão aprovada. Montar a mão ficou 20 a 35% mais lento, cerca de meio segundo neste ambiente. No meio do estalo há uma prega de pele sob o polegar por poucos quadros.
+
+**Falta:** as mãos 3D de Volta e Curva, que por enquanto mostram a do Reto. **Não testado em celular físico.**
