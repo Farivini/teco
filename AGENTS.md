@@ -199,6 +199,6 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 
 **Interpretações de Claude, a confirmar com Vinicius:** distância da linha, alturas do olho e da mão e alcance de pé são estimativas a partir de regras de torneio dos EUA e de medidas de crianças. Não encontrei medida oficial brasileira.
 
-**Validação:** 28 testes de física e regras passaram. Navegador: 6 de 9 passaram nesta versão; os outros 3 ainda rodavam no momento do commit. **Não testado em celular físico.**
+**Validação:** 28 testes de física e regras passaram. 9 de 9 no navegador. Custo por quadro em renderização por software, contra a etapa 4: 4% maior com a cena em movimento e 14% com ela parada. **Não testado em celular físico.**
 
 **Próximo:** ajustar no aparelho com Vinicius; depois, convite por link e outros jeitos de tecar.
