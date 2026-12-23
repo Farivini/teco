@@ -32,7 +32,7 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 | --- | --- |
 | V0 — bootstrap das dependências, auditoria, tela diagnóstica e testes | Implementado localmente e validado |
 | V1 histórica — fonte autoral do protótipo | Preservada em reference/v1/ |
-| Mão 3D — explorar geometria contínua, anatomia e teco | Próxima etapa proposta |
+| Mão 3D — protótipo isolado de geometria, pegada e teco | Implementado em codex/hand, aguardando aprovação visual |
 | Chão, iluminação, bolinhas e cenário | Pendente de evolução |
 | Portabilidade das mecânicas anteriores à base modular | Pendente |
 | Desempenho em dispositivo físico | Pendente |
@@ -45,3 +45,11 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 - Dois smoke tests de WebGL 2, inicialização WASM e colisão com chão plano passaram em Chromium 133 local, nos tamanhos 393×852 e 852×393. Download do Chromium padrão do Playwright bloqueado por HTTP 403; foi usado navegador isolado já disponível no ambiente, apenas contra localhost. Nenhuma validação de FPS ou qualidade gráfica da V2 foi feita.
 - Maior bundle produzido ~4,91 MB (~1,81 MB gzip), devido também ao WASM incorporado. Futuramente medir e dividir carregamento quando necessário.
 - Esta entrega deliberadamente não desenvolveu a V2. Próxima tarefa a combinar: protótipo isolado da mão 3D, guiado pela referência aprovada. Atualizar este registro ao avançar.
+
+
+### 2026-12-22 — Codex — estudo da mão (codex/hand)
+- Demo independente em /hand.html, preservando o diagnóstico da V0. A mão é gerada por união suave de formas anatômicas implícitas e extração da superfície. 41.566 vértices, 83.140 triângulos, um componente conectado, zero arestas abertas e zero arestas não-manifold. Cinco unhas curvas também geradas por código.
+- Polegar e indicador têm pesos de skinning e ossos animados. A burquinha nasce na pegada e entra na simulação Rapier ao soltar. A gravidade, a queda e a rolagem são testadas sobre um plano simples. Esta demo não porta as mecânicas de rodada nem os demais estilos da V1.
+- Com raio de 0,84 cm, as distâncias amostradas até a pele em cada lado da pegada são 0,8195 e 0,8165 cm. A lateral inferior chega ao solo com tolerância inferior a 1 mm. Esses testes medem a geometria estática, não colisão dinâmica entre os dedos e a burquinha.
+- Build passou. `npm run test:geometry`: 1/1. `npm test`: 4/4 (2 testes originais e 2 da nova demo com toque em 393×852 e 852×393). Chromium 133 local isolado, não é celular físico. Sem novas dependências ou arquivos de imagem.
+- Limitações: realismo ainda abaixo da imagem conceitual, pele e unhas simplificadas, sem colisores individuais dos dedos ou medição de FPS móvel. O chão é apenas o palco de avaliação. O próximo passo depende da aprovação visual e da sensação do teco de Vinicius; a branch main continua preservada.
