@@ -5,6 +5,7 @@ import { environment, shared, SUN, useBaked } from './light.ts';
 import { createGround, RING } from './ground.ts';
 import { createMarble, type Glass } from './marble.ts';
 import { ARM_AXIS, gripCenter, shooterRadius, StreetHand, WRIST_AT } from './hand.ts';
+import { height } from './field.ts';
 import { nailMaterial, skinMaterial } from './skin.ts';
 import { createScenery } from './scenery.ts';
 import { deal, Round, SHOOTER_RADIUS, SHOTS, TICK, type Vec } from './round.ts';
@@ -92,7 +93,7 @@ async function run() {
       if (now - since > 55) { round.fire(origin, angle, power); sound.flick(power); from = { ...origin }; phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'fly') {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
-      for (const h of round.hits.splice(0)) if (h.type === 'glass') sound.glass(h.speed); else { sound.goal(h.combo); message(h.combo > 1 ? `Combo ×${h.combo}  +${h.combo * 100}` : '+100'); hud(); }
+      for (const h of round.hits.splice(0)) if (h.type === 'glass') sound.glass(h.speed); else if (h.type === 'stone') sound.stone(h.speed); else { sound.goal(h.combo); message(h.combo > 1 ? `Combo ×${h.combo}  +${h.combo * 100}` : '+100'); hud(); }
       sound.rolling(round.running ? round.speed(0) : 0);
       if (!round.running && now - since > 700) { phase = 'rest'; since = now; power = 0; gauge(); hud(); }
     } else if (phase === 'rest' && now - since > 550) {
@@ -109,7 +110,7 @@ async function run() {
     // 0 = mirando, 1 = acompanhando a burquinha
     const travel = aiming ? 0 : phase === 'return' ? 1 - ease(clamp((now - since) / 620)) : phase === 'fly' ? ease(clamp((now - since) / 620)) : 1;
     const away = phase === 'fly' ? ease(clamp((now - since - 150) / 330)) : travel;
-    rig.position.set(origin.x, 0, origin.z); rig.rotation.y = -yaw; wrist.rotation.y = -(angle - yaw) * .55;
+    rig.position.set(origin.x, height(origin.x, origin.z), origin.z); rig.rotation.y = -yaw; wrist.rotation.y = -(angle - yaw) * .55;
     const snap = phase === 'fly' ? Math.min(1, (now - since) / 45) * (1 - ease(clamp((now - since - 120) / 300))) : 0, squeeze = phase === 'charge' ? power : phase === 'flick' ? power * (1 - clamp((now - since) / 55)) : 0;
     hand.pose(squeeze, snap); const tremble = squeeze * .035 * Math.sin(now * .046);
     wrist.position.set(9 * away + tremble, -4.5 * away, 20 * away + .55 * squeeze); hand.root.visible = away < .995; if (phase === 'fly' && now - since < 700) shadows = true;
@@ -123,7 +124,7 @@ async function run() {
     });
     // Linha de mira: pontos no chão até perto do primeiro alvo
     let hit = 34; for (let i = 1; i < round.bodies.length; i++) { if (round.out[i]) continue; const p = round.position(i), dx = p.x - origin.x, dz = origin.z - p.z, along = dx * Math.sin(angle) + dz * Math.cos(angle), side = Math.abs(dx * Math.cos(angle) - dz * Math.sin(angle)); if (side < round.radii[i] + SHOOTER_RADIUS && along > 0) hit = Math.min(hit, along - round.radii[i]); }
-    dots.forEach((d, i) => { d.visible = phase === 'aim' || phase === 'charge'; const t = 3.4 + (hit - 5.2) * (i + .3) / dots.length; d.position.set(origin.x + Math.sin(angle) * t, .09, origin.z - Math.cos(angle) * t); d.scale.setScalar(.62 + .55 * Math.min(1, i / 3)); });
+    dots.forEach((d, i) => { d.visible = phase === 'aim' || phase === 'charge'; const t = 3.4 + (hit - 5.2) * (i + .3) / dots.length; const x = origin.x + Math.sin(angle) * t, z = origin.z - Math.cos(angle) * t; d.position.set(x, height(x, z) + .14, z); d.scale.setScalar(.62 + .55 * Math.min(1, i / 3)); });
     // Câmera
     camera.fov = portrait ? 74 : REF_FOV; camera.updateProjectionMatrix();
     camPos.set(-gripCenter.x, EYE, -gripCenter.z); if (portrait) camPos.add(offset.set(-1.2, 9, 12)); else if (camera.aspect < 1.4) camPos.add(offset.set(-.8, 3.5, 5));

@@ -28,5 +28,7 @@ export function project(p: THREE.Vector3) {
   const y = p.y - EYE, depth = -y * s - p.z * c, up = y * c - p.z * s;
   return { x: REF_W / 2 + FOCAL * p.x / depth, y: REF_H / 2 - FOCAL * up / depth, depth };
 }
+/** Profundidade de um ponto à distância `d` do olho, na altura y. */
+export const depthAt = (d: number, y = 0) => (EYE - y) * s + d * c;
 /** Raio em cm que ocupa `px` pixels na profundidade dada. */
 export const size = (px: number, depth: number) => px * depth / FOCAL;

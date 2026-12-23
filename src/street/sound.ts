@@ -20,6 +20,8 @@ function play(f: number, d: number, g: number, grain = false, end = f) {
 const buzz = (n: number) => { try { navigator.vibrate?.(n); } catch { /* indisponível */ } };
 export const flick = (p: number) => { play(2900, .064, .6, true); play(430, .08, .4, false, 88); play(1300, .043, .15); buzz(10 + 13 * p); };
 export const glass = (speed: number) => { const k = Math.max(.14, Math.min(1, speed / 2)); play(2330, .157, .3 * k); play(3830, .1, .2 * k); play(6210, .05, .12 * k); play(4100, .021, .45 * k, true); if (speed > .4) buzz(9); };
+/** Batida seca do vidro no concreto ou numa pedra. */
+export const stone = (speed: number) => { const k = Math.max(.12, Math.min(1, speed / 3)); play(1500, .05, .5 * k, true); play(310, .07, .34 * k, false, 150); play(3300, .035, .12 * k); if (speed > .8) buzz(12); };
 export const goal = (combo: number) => play(1050 + combo * 175, .24, .13);
 export const rolling = (speed: number) => { if (!ac || !roll) return; tone.frequency.value = 150 + speed * 160; roll.gain.setTargetAtTime(Math.min(.14, speed * .06), ac.currentTime, .03); };
 export const toggle = () => { enabled = !enabled; wake(); if (ac) master.gain.value = enabled ? .6 : 0; return enabled; };

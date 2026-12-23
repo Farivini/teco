@@ -34,7 +34,7 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 | V1 histórica — fonte autoral do protótipo | Preservada em reference/v1/ |
 | Mão 3D — protótipo isolado (`/hand.html`) | V0.2 preservada como baseline |
 | Cena completa e rodada (`/rua.html`) — mão nova, chão, luz, vidro, cenário, HUD | V0.3 na `main`; mão aprovada por Vinicius em 23/12/2026 |
-| Mecânicas da V1 | Clássico, mira, carga, colisão, pontos, combo e cinco tecos portados. Pendentes: Cozinho de Galinha, Punho Firme, Rosca, relevo e seeds |
+| Mecânicas da V1 | Clássico, mira, carga, colisão, pontos, combo e cinco tecos portados. Relevo, pedras, meio-fio e sorteio por semente na branch de Claude. Pendentes: partida em turnos, Cozinho de Galinha, Punho Firme, Rosca |
 | Desempenho em dispositivo físico | Vinicius relatou que a V0.3 roda liso no celular dele; modelo, FPS e tempo de carregamento não medidos |
 | Deploy Vercel | Projeto Teco criado, estudo da mão publicado para avaliação |
 
@@ -127,3 +127,20 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 | 7 | não terminou em 10 de 14 | 44 / 70 |
 
 **Próximo:** etapa 2, relevo com a mesma matriz para malha e colisor, pedras e muros; depois a partida em turnos; depois tremor visível e Mão Firme.
+
+### 2026-12-23 — Claude — etapa 2 (relevo, pedras e meio-fio)
+**Decidido por Vinicius:** parou dentro, devolve tudo o que pegou na partida. A jogadeira nunca some: bate e volta, com um meio-fio no fim. (Substitui a proposta de "sumiu, perde a vez".)
+
+**Feito** (`/rua.html`, ainda no modo de cinco tecos):
+- `src/street/field.ts` é a fonte única do terreno: `height(x, z)`, `STONES`, `ARENA`/`curbPath()` e `room(x, z)` (distância até o meio-fio). A malha do chão e o colisor usam a mesma grade de 2,5 cm. Mudou ali, muda no desenho e na física.
+- Relevo de cerca de ±0,9 cm, com inclinação máxima de 0,16: desvia a burquinha em movimento e não faz descer sozinha a que está parada. Plano sob a mão na marca inicial e junto ao meio-fio.
+- Pedras com 0,3 cm ou mais colidem com a forma desenhada. Cascalho menor, folhas, graveto e a textura fina da terra são só desenho.
+- Meio-fio em volta de toda a área (2,10 × 1,94 m), à frente de muros, árvore e bicicleta, que por isso nunca são atingidos. O colisor é mais alto que o desenho para nada passar por cima. Som próprio de batida.
+- **Equilíbrio** (120 primeiros tecos por força, erro de mira de 1,5°, meio-fio devolvendo 0,4 a 0,6): 50% tira em 67; **70% tira em 93**; 100% tira em cerca de 69. Variar o quanto o meio-fio devolve quase não muda isso; ficou 0,5.
+- `checks/street-field.test.ts`: altura desenhada igual à física, desvio em pedra e 48 tecos de força total em todas as direções sem nada escapar.
+
+**Pendências para a etapa 3 (partida em turnos):**
+- Jogar de onde parou em qualquer lado do círculo. Hoje, se a jogadeira para além do círculo, ela ainda volta à linha.
+- Para isso falta cenário atrás do jogador: hoje só há céu e terra nessa direção.
+- Definir o que fazer quando ela para encostada no meio-fio e não cabe a mão.
+- "Devolve tudo" com 7 burquinhas de cada um ficou longo nas simulações da etapa 1; medir de novo com este terreno.

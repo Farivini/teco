@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch, shared } from './light.ts';
 import { EYE, groundAt, PITCH, rayAt, FOCAL } from './view.ts';
 import { blob, bone, polygonize } from './sdf.ts';
+import { CURB, curbPath, height, STONES, STONE_SCALE, stoneShape } from './field.ts';
 
 /**
  * Rua brasileira no fim da tarde, montada como diorama a partir da vista de referência.
@@ -220,24 +221,40 @@ function bicycle(R: number) {
   return group;
 }
 
+/** Meio-fio de concreto caiado em volta da área: devolve as burquinhas para o jogo. */
+function curb() {
+  const path = curbPath(2), h = CURB.height, w = CURB.width, b = .7, pos: number[] = [], uv: number[] = [], index: number[] = [];
+  const profile: [out: number, y: number][] = [[0, -1], [.25, h - b], [.45, h - .25], [b + .3, h], [w - b, h - .05], [w - .1, h - b], [w, -1]];
+  for (const p of path) for (const [out, y] of profile) { pos.push(p.x + p.nx * out, y, p.z + p.nz * out); uv.push(p.run, out + y); }
+  const n = profile.length; for (let i = 0; i + 1 < path.length; i++) for (let k = 0; k + 1 < n; k++) { const a = i * n + k, c = a + n; index.push(a, a + 1, c, c, a + 1, c + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(index); g.computeVertexNormals();
+  const total = path.at(-1)!.run, block = total / Math.round(total / 24);
+  const concrete = patch(new THREE.MeshStandardMaterial({ roughness: .92, side: THREE.DoubleSide }), {
+    key: 'curb', varyingHead: 'varying vec2 vRun;\n', vertex: 'vRun=uv;', head: 'varying vec2 vRun;float gC;',
+    color: `{vec2 p=vec2(vRun.x,vRun.y*1.3);float cell=vRun.x/${block.toFixed(4)},id=fract(sin(floor(cell)*91.7)*437.5),e=min(fract(cell),1.-fract(cell))*${block.toFixed(3)};
+      float n=texture2D(tNoise,p/38.+id).r,m=texture2D(tNoise,p/11.).b,l=texture2D(tNoise,p/19.+.3).a,joint=smoothstep(.10,.42,e+(m-.5)*.3);
+      vec3 stone=mix(vec3(.20,.165,.135),vec3(.42,.36,.30),n*.6+m*.4)*(.85+.3*id);
+      float paint=smoothstep(.36,.52,n*.55+m*.35+.12*id+.10*smoothstep(0.,4.,vRest.y))*(1.-.65*smoothstep(.55,.8,l));
+      vec3 c=mix(stone,vec3(.74,.68,.59)*(.82+.3*m),paint);
+      c=mix(vec3(.30,.155,.095)*(.7+.6*m),c,smoothstep(-.2,2.3,vRest.y+(n-.5)*2.4));c*=mix(.28,1.,joint);gC=joint*.9+m*.35+paint*.12;diffuseColor.rgb=c;}`,
+    normal: 'normal=bumpBy(normal,-vViewPosition,gC*.35);' });
+  const mesh = new THREE.Mesh(g, concrete); mesh.frustumCulled = false; return mesh;
+}
+
 /** Pedras, folhas secas e gravetos do primeiro plano. */
 function litter(rand: () => number) {
   const group = new THREE.Group(), base = new THREE.IcosahedronGeometry(1, 3), stoneMat = patch(new THREE.MeshStandardMaterial({ roughness: .85 }), { key: 'stone', color: '{float n=texture2D(tNoise,vPos.xz*.19).r,m=texture2D(tNoise,vPos.xy*.42).b;diffuseColor.rgb=mix(vec3(.23,.135,.090),vec3(.50,.345,.245),n*.7+m*.4)*mix(.5,1.,smoothstep(-.7,.3,vRest.y));}' });
   const p = base.getAttribute('position');
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), s = 1 + .13 * Math.sin(x * 3.1 + 1) * Math.cos(z * 2.7) + .08 * Math.sin(y * 5 + x * 2); p.setXYZ(i, x * s, y * s, z * s); } base.computeVertexNormals();
-  const stones: [number, number, number][] = [[445, 797, 17], [345, 756, 15], [375, 664, 14], [1267, 689, 15], [1135, 649, 16], [1545, 746, 17], [1378, 786, 15], [1478, 581, 15], [1290, 550, 10], [495, 602, 11], [1437, 523, 14], [1258, 437, 15], [560, 832, 12], [905, 505, 5], [1060, 900, 10], [250, 880, 12], [640, 420, 5], [1200, 470, 6]];
-  for (let i = 0; i < 150; i++) { const near = rand(); stones.push([rand() * 1800 - 60, 262 + near * 660, 2 + rand() * rand() * (4 + near * 7)]); }
-  const edge = 90; // pedras ao pé do muro e da calçada
-  for (let i = 0; i < edge; i++) { const right = i < 60, t = rand(); stones.push(right ? [1010 + t * 690, 219 + t * 21 + rand() * 5, 4 + rand() * 8] : [t * 420, 226 - t * 14 + rand() * 4, 4 + rand() * 8]); }
-  const mesh = new THREE.InstancedMesh(base, stoneMat, stones.length), m = new THREE.Matrix4(), q = new THREE.Quaternion();
-  stones.forEach(([x, y, r], i) => { const g = groundAt(x, y), s = r * depthOf(-g.z) / FOCAL; if (Math.abs(g.x) < 9 && g.z > -40 && g.z < 0 && i > 17) g.x += 30; m.compose(g.setY(s * .25), q.setFromEuler(new THREE.Euler(rand() * .6, rand() * 6, rand() * .6)), V(s, s * .62, s * .85)); mesh.setMatrixAt(i, m); });
+  for (let i = 0; i < p.count; i++) { p.setXYZ(i, ...stoneShape(p.getX(i), p.getY(i), p.getZ(i))); } base.computeVertexNormals();
+  const mesh = new THREE.InstancedMesh(base, stoneMat, STONES.length), m = new THREE.Matrix4(), q = new THREE.Quaternion();
+  STONES.forEach((s, i) => mesh.setMatrixAt(i, m.compose(V(s.x, s.y, s.z), q.setFromEuler(new THREE.Euler(...s.turn)), V(...STONE_SCALE).multiplyScalar(s.size))));
   mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; group.add(mesh);
   const leafMat = patch(new THREE.MeshStandardMaterial({ roughness: .7, side: THREE.DoubleSide }), { key: 'dry-leaf', color: '{float v=smoothstep(.10,.0,abs(vRest.z)),r=smoothstep(.06,.0,abs(fract((vRest.x-abs(vRest.z)*.8)*.9)-.5)-.02);float n=texture2D(tNoise,vPos.xz*.12).r;diffuseColor.rgb=mix(vec3(.10,.125,.028),vec3(.34,.20,.06),smoothstep(.35,.65,n+vColorMix*.5-.2))*(1.+.5*v+.12*r);}'.replace('vColorMix', '(fract(vPos.x*.013)-.3)'), output: 'outgoingLight+=diffuseColor.rgb*.10;' });
   const green = leafShape(6.4, 1.75, .28, 9);
   for (const [x, y, a, s] of [[95, 604, .1, .62], [1553, 481, -.15, .80], [1612, 577, .25, .90], [1655, 441, .1, .85], [1602, 354, .3, .8], [1230, 860, 2.2, .55], [300, 545, 1.1, .6], [1480, 330, 2.8, .8], [210, 335, .6, .9]] as const) {
-    const g = groundAt(x, y), leaf = new THREE.Mesh(green, leafMat); leaf.scale.set(s, s, s); leaf.position.set(g.x - 3 * s, .55 * s + .5, g.z); leaf.rotation.set(.12, a, .1); leaf.castShadow = leaf.receiveShadow = true; group.add(leaf);
+    const g = groundAt(x, y), leaf = new THREE.Mesh(green, leafMat); leaf.scale.set(s, s, s); leaf.position.set(g.x - 3 * s, .55 * s + .5 + height(g.x, g.z), g.z); leaf.rotation.set(.12, a, .1); leaf.castShadow = leaf.receiveShadow = true; group.add(leaf);
   }
-  const g0 = groundAt(1248, 588), g1 = groundAt(1368, 594), twig = tube([g0.clone().setY(.5), g0.clone().lerp(g1, .4).setY(.75), g0.clone().lerp(g1, .7).setY(.6), g1.clone().setY(.7)], .42, 14, 7), tm = new THREE.Mesh(twig, plain(0xa8764e, 'twig')); tm.castShadow = tm.receiveShadow = true; group.add(tm);
+  const g0 = groundAt(1248, 588), g1 = groundAt(1368, 594), rest = (t: number, y: number) => { const p = g0.clone().lerp(g1, t); return p.setY(height(p.x, p.z) + y); }, twig = tube([rest(0, .5), rest(.4, .75), rest(.7, .6), rest(1, .7)], .42, 14, 7), tm = new THREE.Mesh(twig, plain(0xa8764e, 'twig')); tm.castShadow = tm.receiveShadow = true; group.add(tm);
   const tuft: Leaf[] = [], blade = leafShape(7, .34, .55, 4);
   for (let i = 0; i < 620; i++) { const right = i < 330, t = rand(), g = groundAt(right ? 1005 + t * 700 : t * 430, right ? 221 + t * 20 : 226 - t * 12); const clump = Math.floor(t * 34); if ((clump * 7919) % 5 < 2) continue; tuft.push({ p: g, dir: V((rand() - .5) * 1.1, 1, (rand() - .5) * .9).normalize(), roll: rand() * 6, s: .5 + rand() * .9, hue: .3 + rand() * .6, sun: .25 + rand() * .6, ao: .8 }); }
   group.add(leaves(tuft, blade, leafMaterial()));
@@ -275,7 +292,7 @@ export function createScenery(lite = false) {
   const from = V(tops[0].x - 260, tops[0].y + 95, tops[0].z + 330);
   for (const o of [-9, 0, 9]) for (const [a, b] of [[from, tops[0]], [tops[0], tops[1]], [tops[1], tops[3]]]) { const m = a.clone().lerp(b, .5); m.y -= 7; poles.push(tube([a.clone().add(V(o, 0, 0)), m.add(V(o, 0, 0)), b.clone().add(V(o, 0, 0))], .22, 10, 3)); }
   group.add(new THREE.Mesh(mergeGeometries(poles)!, plain(0x4a3a30, 'pole')));
-  group.add(tree(rand, mango));
+  group.add(tree(rand, mango), curb());
   // Jardim à esquerda e árvores ao fundo
   for (const [x, y, rx, ry, d, n, s, b] of [[95, 60, 90, 70, 300, 760, .92, .85], [205, 70, 95, 90, 330, 900, .85, 1.0], [320, 96, 74, 74, 350, 720, .75, 1.1], [385, 52, 52, 60, 345, 380, .7, 1.1], [90, 165, 62, 38, 275, 320, .85, .7], [180, 182, 60, 30, 300, 240, .7, .7], [265, 178, 60, 34, 320, 220, .7, .85], [345, 150, 40, 36, 360, 160, .7, 1.0]] as const) bush(garden, rand, x, y, rx, ry, d, n, s, b);
   const trunks: THREE.BufferGeometry[] = [];

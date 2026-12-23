@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Baked } from './bake.ts';
+import { ARENA, CELL, CURB, height, slope } from './field.ts';
 import { MAX_MARBLES, patch } from './light.ts';
 
 export const RING = { x: -1.2, z: -65, radius: 28 };
@@ -18,12 +19,29 @@ const MARBLES = /* glsl */`
       c=mix(c,vec3(.03)+focus,s);}return c;}
   float marbleContact(vec3 p){float a=1.;for(int i=0;i<${MAX_MARBLES};i++){vec4 m=marbles[i];float h=max(0.,m.y-m.w-p.y)/m.w,l=length(p.xz-m.xz)/m.w;a*=1.-.72*exp(-l*l*3.2)*exp(-h*2.5);}return a;}
 `;
+/** Área cercada pelo meio-fio e a sombra que ele faz no chão. */
+const CURB_LIGHT = /* glsl */`
+  float room(vec2 p){vec2 q=abs(p-vec2(${ARENA.x}.,${ARENA.z}.))-vec2(${ARENA.halfX - ARENA.corner}.,${ARENA.halfZ - ARENA.corner}.);return ${ARENA.corner}.-length(max(q,0.))-min(max(q.x,q.y),0.);}
+  float curbSun(vec3 p){float here=room(p.xz);if(here<0.)return 1.;return smoothstep(-.7,.5,room(p.xz+sunDir.xz/sunDir.y*${CURB.height}.));}
+  float curbContact(vec3 p){float d=room(p.xz);return 1.-.55*exp(-max(d,0.)*.55)*step(0.,d);}
+`;
+/** Coordenadas da malha: a mesma grade do colisor dentro da área e poucas divisões fora dela. */
+function lines(center: number, half: number, far: number[]) {
+  const w = Math.ceil((half * 2 + 20) / CELL) * CELL, list = Array.from({ length: w / CELL + 1 }, (_, i) => center - w / 2 + i * CELL);
+  return [...far.map(v => center - w / 2 - v).reverse(), ...list, ...far.map(v => center + w / 2 + v)];
+}
+function relief() {
+  const far = [60, 240, 900, 3600], xs = lines(ARENA.x, ARENA.halfX, far), zs = lines(ARENA.z, ARENA.halfZ, far), pos: number[] = [], normal: number[] = [], index: number[] = [];
+  for (const z of zs) for (const x of xs) { const s = slope(x, z), l = Math.hypot(s.x, 1, s.z); pos.push(x, height(x, z), z); normal.push(-s.x / l, 1 / l, -s.z / l); }
+  const w = xs.length; for (let j = 0; j + 1 < zs.length; j++) for (let i = 0; i + 1 < w; i++) { const a = j * w + i; index.push(a, a + w, a + 1, a + 1, a + w, a + w + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)); g.setIndex(index); return g;
+}
 export function createGround(b: Baked) {
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9, metalness: 0 });
   patch(material, {
     key: 'ground',
     uniforms: { tColor: { value: b.groundColor }, tNormal: { value: b.groundNormal }, ring: { value: new THREE.Vector3(RING.x, RING.z, RING.radius) } },
-    head: `uniform sampler2D tColor;uniform sampler2D tNormal;uniform vec3 ring;${MARBLES}
+    head: `uniform sampler2D tColor;uniform sampler2D tNormal;uniform vec3 ring;${MARBLES}${CURB_LIGHT}
       vec2 gGrad;float gHigh;float gChalk;`,
     color: /* glsl */`
       vec2 g=vPos.xz,u1=g/${TILE}.,u2=mat2(.80,.60,-.60,.80)*g/${(TILE * 3.37).toFixed(1)}+.37;
@@ -40,13 +58,14 @@ export function createGround(b: Baked) {
       gChalk=smoothstep(w*1.35,w*.35,abs(e))*smoothstep(.42,.62,dust)*(.62+.6*texture2D(tNoise,g/23.).r)+.42*exp(-pow(e/(w*2.3),2.))*smoothstep(.60,.80,dust);
       gChalk=clamp(gChalk,0.,1.)*.92;
       dirt=mix(dirt,vec3(.86,.77,.67),gChalk);
+      // baixadas mais escuras e úmidas, lombadas mais claras e secas
+      dirt*=mix(.62,1.24,smoothstep(-.7,.7,vPos.y));
       diffuseColor.rgb=dirt;`,
     rough: 'roughnessFactor=mix(.93,.66,smoothstep(.45,.9,gHigh));',
-    normal: 'normal=normalize((viewMatrix*vec4(normalize(vec3(-gGrad.x*1.95,1.,-gGrad.y*1.95)),0.)).xyz);',
-    sun: 'dappleAt(vPos)*marbleSun(vPos)',
-    output: 'outgoingLight*=marbleContact(vPos);',
+    normal: 'normal=normalize((viewMatrix*vec4(normalize(vec3(-gGrad.x*1.95+vRestN.x/vRestN.y*2.1,1.,-gGrad.y*1.95+vRestN.z/vRestN.y*2.1)),0.)).xyz);',
+    sun: 'dappleAt(vPos)*marbleSun(vPos)*curbSun(vPos)',
+    output: 'outgoingLight*=marbleContact(vPos)*curbContact(vPos);',
   });
-  const geometry = new THREE.PlaneGeometry(1, 1); geometry.rotateX(-Math.PI / 2); geometry.scale(5200, 1, 5200);
-  const mesh = new THREE.Mesh(geometry, material); mesh.receiveShadow = true; mesh.position.z = -1200;
+  const mesh = new THREE.Mesh(relief(), material); mesh.receiveShadow = true; mesh.frustumCulled = false;
   return mesh;
 }
