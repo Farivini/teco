@@ -1,0 +1,25 @@
+/** Sons sintetizados em WebAudio, portados do protótipo V1. */
+let ac: AudioContext | undefined, master: GainNode, noise: AudioBuffer, roll: GainNode, tone: BiquadFilterNode, enabled = true;
+export function wake() {
+  try {
+    if (!ac) {
+      ac = new AudioContext(); master = ac.createGain(); master.gain.value = enabled ? .6 : 0; master.connect(ac.destination);
+      noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noise.getChannelData(0); let s = 924; for (let i = 0; i < d.length; i++) { s = (s * 16807) % 2147483647; d[i] = s / 1073741823 - 1; }
+      const src = ac.createBufferSource(); src.buffer = noise; src.loop = true; roll = ac.createGain(); roll.gain.value = 0; tone = ac.createBiquadFilter(); tone.type = 'bandpass'; tone.Q.value = .8; src.connect(tone).connect(roll).connect(master); src.start();
+    }
+    if (ac.state === 'suspended') void ac.resume().catch(() => {});
+  } catch { /* sem áudio */ }
+}
+function play(f: number, d: number, g: number, grain = false, end = f) {
+  if (!ac || !enabled) return;
+  const t = ac.currentTime, gain = ac.createGain(); let src: AudioBufferSourceNode | OscillatorNode;
+  if (grain) { src = ac.createBufferSource(); src.buffer = noise; const k = ac.createBiquadFilter(); k.frequency.value = f; src.connect(k).connect(gain); }
+  else { src = ac.createOscillator(); src.frequency.value = f; src.frequency.exponentialRampToValueAtTime(end, t + d); src.connect(gain); }
+  gain.gain.setValueAtTime(1e-5, t); gain.gain.linearRampToValueAtTime(g, t + .002); gain.gain.exponentialRampToValueAtTime(1e-5, t + d); gain.connect(master); src.start(t); src.stop(t + d + .01);
+}
+const buzz = (n: number) => { try { navigator.vibrate?.(n); } catch { /* indisponível */ } };
+export const flick = (p: number) => { play(2900, .064, .6, true); play(430, .08, .4, false, 88); play(1300, .043, .15); buzz(10 + 13 * p); };
+export const glass = (speed: number) => { const k = Math.max(.14, Math.min(1, speed / 2)); play(2330, .157, .3 * k); play(3830, .1, .2 * k); play(6210, .05, .12 * k); play(4100, .021, .45 * k, true); if (speed > .4) buzz(9); };
+export const goal = (combo: number) => play(1050 + combo * 175, .24, .13);
+export const rolling = (speed: number) => { if (!ac || !roll) return; tone.frequency.value = 150 + speed * 160; roll.gain.setTargetAtTime(Math.min(.14, speed * .06), ac.currentTime, .03); };
+export const toggle = () => { enabled = !enabled; wake(); if (ac) master.gain.value = enabled ? .6 : 0; return enabled; };

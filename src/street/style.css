@@ -1,0 +1,36 @@
+:root{--u:clamp(.62rem,min(1.75vw,2.9vh),1.25rem);--gold:#c98f3c;--ink:#1a1713}
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#2a1b11;color:#fff8ea;font:800 var(--u)/1 "Trebuchet MS","Segoe UI",Roboto,system-ui,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
+.shade{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,transparent 58%,#1b0d0457 100%)}
+.pill{position:fixed;display:flex;align-items:center;gap:1.05em;height:3.3em;padding:0 1.5em;border-radius:2em;background:linear-gradient(#26221df2,#15120ff5);border:.13em solid var(--gold);box-shadow:0 .2em .7em #0008,inset 0 .08em 0 #f3c77a55;pointer-events:none;white-space:nowrap}
+.pill b{font-size:1.85em;font-style:italic;font-weight:900;letter-spacing:.01em}
+#turn{left:max(1.4em,env(safe-area-inset-left));top:max(1.1em,env(safe-area-inset-top))}
+#points{right:max(1.4em,env(safe-area-inset-right));top:max(1.1em,env(safe-area-inset-top));gap:.5em}
+#points small{font-size:1.35em;font-style:italic;font-weight:900}
+#pips{display:flex;gap:.42em}
+#pips i{width:1.05em;height:1.05em;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff3bd 0 8%,#ffc23c 34%,#c9780d 82%);box-shadow:0 0 .4em #ffab2a66;transition:.3s}
+#pips i.used{background:#4a4036;box-shadow:inset 0 .1em .2em #000a}
+#force{left:max(1.4em,env(safe-area-inset-left));bottom:max(1.5em,env(safe-area-inset-bottom));height:2.7em;padding:0 .8em 0 1.4em}
+#force em{font-size:1.18em}
+.gauge{position:relative;width:11.4em;height:1.5em;border-radius:.75em;border:.13em solid var(--gold);background:#3b2a17;overflow:hidden}
+.gauge i{position:absolute;inset:0;transform:scaleX(0);transform-origin:left;background:linear-gradient(#ffd767,#f5a51c 48%,#cf780b)}
+.gauge::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(12.5% - .12em),#3a240e calc(12.5% - .12em) 12.5%)}
+#hint{position:fixed;left:50%;bottom:max(1.9em,env(safe-area-inset-bottom));transform:translateX(-50%);margin:0;font-size:1.05em;font-weight:700;text-shadow:0 .1em .4em #000c;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+#message{position:fixed;left:50%;top:24%;transform:translateX(-50%);font-size:2.6em;font-style:italic;font-weight:900;color:#ffe39a;text-shadow:0 .06em 0 #6b3a08,0 .15em .6em #000b;pointer-events:none;white-space:nowrap}
+nav{position:fixed;right:max(1.4em,env(safe-area-inset-right));bottom:max(1.2em,env(safe-area-inset-bottom));display:flex;gap:.6em}
+button{font:inherit;color:#fff3dc;cursor:pointer;border:.13em solid #c98f3c99;background:#1a1713d9;border-radius:2em}
+nav button{width:max(44px,3.2em);height:max(44px,3.2em);padding:.7em;display:grid;place-items:center}
+nav svg{width:100%;height:100%}#sound[aria-pressed=false]{opacity:.55}#sound[aria-pressed=false] #waves{display:none}
+button:focus-visible{outline:.2em solid #ffd471;outline-offset:.15em}
+#end{position:fixed;inset:0;margin:auto;width:min(22em,84vw);height:max-content;padding:2em;text-align:center;background:linear-gradient(#2a241df5,#15120ff8);border:.13em solid var(--gold);border-radius:1.8em;box-shadow:0 1em 3em #000a}
+#end[hidden]{display:none}#end h1{margin:0;font-size:3em;font-style:italic;color:#ffd772}#end p{line-height:1.4;font-weight:600;margin:.9em 0 1.4em}
+#again{min-height:48px;padding:.8em 1.8em;background:linear-gradient(#ffd767,#f0a020);color:#3a2208;font-weight:900;font-size:1.15em;border:0}
+#loading{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:.8em;background:radial-gradient(#5b3620,#1f130b);transition:opacity .5s}
+#loading b{font-size:4em;font-style:italic;letter-spacing:.03em}#loading span{font-weight:600;opacity:.8}
+#loading[data-result=ok]{opacity:0;pointer-events:none}
+#loading[data-result=ok] *{visibility:hidden}
+@media(orientation:portrait){:root{--u:clamp(.62rem,2.75vw,1.15rem)}#hint{bottom:max(6.4em,calc(env(safe-area-inset-bottom) + 6em))}#message{top:20%}}
+@media(max-height:480px){:root{--u:clamp(.56rem,2.9vh,.8rem)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
