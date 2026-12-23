@@ -3,9 +3,11 @@ import { DAPPLE, SKY, shared } from './light.ts';
 
 export type Glass = { tint: number; ribbon: number; second?: number; clear: number; tilt: number; wave: number; glow: number };
 /** Vidro traçado por fragmento: refração na entrada e na saída, absorção e fita de cor interna. */
-export function createMarble(radius: number, look: Glass) {
+/** A esfera é unitária; o raio em cm é a escala da malha. */
+const SPHERE = new THREE.SphereGeometry(1, 48, 32);
+export function createMarble(look: Glass) {
   const material = new THREE.ShaderMaterial({
-    uniforms: { ...shared, radius: { value: radius }, center: { value: new THREE.Vector3() }, spin: { value: new THREE.Matrix3() },
+    uniforms: { ...shared, radius: { value: 1 }, center: { value: new THREE.Vector3() }, spin: { value: new THREE.Matrix3() },
       tint: { value: new THREE.Color(look.tint) }, ribbon: { value: new THREE.Color(look.ribbon) }, second: { value: new THREE.Color(look.second ?? look.ribbon) }, clear: { value: look.clear }, wave: { value: look.wave } },
     vertexShader: 'varying vec3 vP;void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
     fragmentShader: /* glsl */`varying vec3 vP;uniform vec3 center;uniform float radius;uniform mat3 spin;uniform vec3 tint;uniform vec3 ribbon;uniform vec3 second;uniform float clear;uniform float wave;uniform sampler2D tNoise;
@@ -45,11 +47,11 @@ export function createMarble(radius: number, look: Glass) {
         #include <colorspace_fragment>
       }`,
   });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), material);
+  const mesh = new THREE.Mesh(SPHERE, material);
   const q = new THREE.Quaternion(), m = new THREE.Matrix4(), tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(.25, 0, look.tilt));
   mesh.onBeforeRender = () => {
-    material.uniforms.center.value.setFromMatrixPosition(mesh.matrixWorld); mesh.getWorldQuaternion(q).multiply(tilt).invert();
+    material.uniforms.radius.value = mesh.scale.x; material.uniforms.center.value.setFromMatrixPosition(mesh.matrixWorld); mesh.getWorldQuaternion(q).multiply(tilt).invert();
     material.uniforms.spin.value.setFromMatrix4(m.makeRotationFromQuaternion(q)); material.uniformsNeedUpdate = true;
   };
-  return { mesh, glow: new THREE.Color(look.tint).multiplyScalar(look.glow), radius };
+  return { mesh, glow: new THREE.Color(look.tint).multiplyScalar(look.glow) };
 }

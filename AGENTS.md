@@ -102,3 +102,28 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 **Proposto por Claude, aguardando resposta de Vinicius:** errou e parou fora, passa a vez e depois joga de onde parou; devolver só as daquela vez; no máximo 3 tecos na primeira vez de cada um; fim com círculo vazio ou 6 rodadas; jogadeira rival sem prêmio na primeira versão; tremor visível da mão acima de ~75% de força; especial "Mão Firme" (um teco sem tremor).
 
 **Medido em simulação (primeiro teco da marca, chão plano, código da V0.3):** força total é praticamente a única que tira burquinha. Com erro de mira de 1,5° (desvio padrão, 250 tecos por força): a 50%, 0% tiram alguma e 92% param dentro; a 100%, 68% tiram, 79% param dentro e só 8% tiram e saem. Outra simulação, com outro sorteio de mira, deu 61%, 42% e 23% a 100%: os valores mudam com o método, a conclusão não. Reduzir só o círculo (90 → 28 cm, tamanhos parecidos) não resolve: a 50%, 14% tiram. **Recalibrar tamanho, círculo, atrito e força antes de acrescentar punição à força total.**
+
+### 2026-12-23 — Vinicius responde às propostas; Claude — etapa 1 (tamanhos, círculo e força)
+**Regras confirmadas por Vinicius** (a mensagem veio por ditado; as duas primeiras são a interpretação de Claude e precisam de confirmação):
+- "Revolve tudo": entendido como *devolve tudo* o que matou na partida quando a jogadeira para dentro.
+- "Errou, não começou nada": entendido como passa a vez, sem ganhar nem perder.
+- Acaba quando o círculo esvazia. Conta tudo o que cada um tem, inclusive as que não foram para o círculo.
+- Acertou a jogadeira do outro: fica com tudo o que ele tirou naquela rodada.
+
+**Feito** (`/rua.html`, ainda no modo de cinco tecos):
+- `round.ts`: cada burquinha tem raio próprio e massa proporcional ao volume. `deal(seed, n, ring)` sorteia tamanhos e posições: pequena 1,1 cm (30%), igual à jogadeira 1,5 (55%), maiorzona 2,25 (15%). `?seed=N` repete um sorteio; "Jogar de novo" sorteia outro.
+- A jogadeira tem 0,92 cm na mão (a pegada não mudou) e chega a 1,5 cm nos primeiros 160 ms de voo; na física é 1,5 desde a saída.
+- Círculo de 90 → 56 cm e mais perto (`RING` em `ground.ts`). `TUNING`: saída até 7 m/s, freio da terra 2,5 m/s².
+- A mira parte do meio do círculo; antes já vinha apontada para um alvo.
+- Trava contra afundar: burquinha prensada entrava até 3 mm no chão. Ao fazer o relevo, a trava deve usar a altura do terreno.
+- **Resultado** (100 primeiros tecos por força, erro de mira de 1,5°): 50% tira em 79 e para dentro em 39; 75% tira em 90 e para dentro em 14; 100% tira em 83 e **some da área em 80**, porque passa por cima das próximas. `checks/street-balance.test.ts` protege esse equilíbrio; `TUNE='{"fast":6}' node --experimental-strip-types checks/street-balance.test.ts` compara outros valores.
+- Para o exagero custar algo na partida, sair da área precisa passar a vez e voltar à linha (proposta, falta confirmar).
+
+**Partidas simuladas** (dois jogadores iguais, sem roubo por acertar a jogadeira; máximo de 150 tecos):
+| Burquinhas de cada | Devolve tudo: mediana / 90% até | Só as da vez: mediana / 90% até |
+| --- | --- | --- |
+| 3 | 16–17 / 46–52 tecos | 12–14 / 25–26 |
+| 4 | 32 / 128 | 18 / 38 |
+| 7 | não terminou em 10 de 14 | 44 / 70 |
+
+**Próximo:** etapa 2, relevo com a mesma matriz para malha e colisor, pedras e muros; depois a partida em turnos; depois tremor visível e Mão Firme.

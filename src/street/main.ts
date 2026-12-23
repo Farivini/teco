@@ -7,22 +7,20 @@ import { createMarble, type Glass } from './marble.ts';
 import { ARM_AXIS, gripCenter, shooterRadius, StreetHand, WRIST_AT } from './hand.ts';
 import { nailMaterial, skinMaterial } from './skin.ts';
 import { createScenery } from './scenery.ts';
-import { Round, SHOTS, TICK, type Vec } from './round.ts';
+import { deal, Round, SHOOTER_RADIUS, SHOTS, TICK, type Vec } from './round.ts';
 import * as sound from './sound.ts';
-import { EYE, groundAt, PITCH, REF_FOV } from './view.ts';
+import { EYE, PITCH, REF_FOV } from './view.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('view'), loading = $('loading'), query = new URLSearchParams(location.search);
-const TARGET_RADIUS = 2.65;
 const SHOOTER: Glass = { tint: 0x3fbba6, ribbon: 0xf6eeb8, clear: .85, tilt: 1.25, wave: .42, glow: .8 };
-/** Coluna e linha do ponto de contato na referência, e aparência do vidro. */
-const TARGETS: { px: [number, number]; look: Glass }[] = [
-  { px: [792, 404], look: { tint: 0xffc61a, ribbon: 0xd42408, clear: .62, tilt: .95, wave: .34, glow: 1 } },
-  { px: [566, 391], look: { tint: 0x1f9420, ribbon: 0xf3efd2, clear: .95, tilt: -.12, wave: .42, glow: .9 } },
-  { px: [1015, 384], look: { tint: 0x1a4ce0, ribbon: 0xf4f1ea, clear: .95, tilt: .05, wave: .36, glow: 1 } },
-  { px: [572, 311], look: { tint: 0x8fbdf2, ribbon: 0xf6f3ec, second: 0x2c62c8, clear: .55, tilt: .42, wave: .30, glow: .75 } },
-  { px: [742, 311], look: { tint: 0xe52412, ribbon: 0xf8e6da, clear: .85, tilt: .38, wave: .18, glow: 1 } },
-  { px: [908, 317], look: { tint: 0xb9efb0, ribbon: 0x3cc824, second: 0xeaf6dc, clear: .50, tilt: .35, wave: .40, glow: .7 } },
+const LOOKS: Glass[] = [
+  { tint: 0xffc61a, ribbon: 0xd42408, clear: .62, tilt: .95, wave: .34, glow: 1 },
+  { tint: 0x1f9420, ribbon: 0xf3efd2, clear: .95, tilt: -.12, wave: .42, glow: .9 },
+  { tint: 0x1a4ce0, ribbon: 0xf4f1ea, clear: .95, tilt: .05, wave: .36, glow: 1 },
+  { tint: 0x8fbdf2, ribbon: 0xf6f3ec, second: 0x2c62c8, clear: .55, tilt: .42, wave: .30, glow: .75 },
+  { tint: 0xe52412, ribbon: 0xf8e6da, clear: .85, tilt: .38, wave: .18, glow: 1 },
+  { tint: 0xb9efb0, ribbon: 0x3cc824, second: 0xeaf6dc, clear: .50, tilt: .35, wave: .40, glow: .7 },
 ];
 const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => setTimeout(r, 0)));
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (t: number) => t * t * (3 - 2 * t);
@@ -45,15 +43,16 @@ async function run() {
   const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), coarse ? .18 : .14);
   /** Suporte: mão e câmera giram em torno do ponto de contato da burquinha. */
   const rig = new THREE.Group(), wrist = new THREE.Group(); hand.root.position.set(-gripCenter.x, 0, -gripCenter.z); wrist.add(hand.root); rig.add(wrist); scene.add(rig);
-  const marbles = [createMarble(shooterRadius, SHOOTER), ...TARGETS.map(t => createMarble(TARGET_RADIUS, t.look))]; marbles.forEach(m => scene.add(m.mesh));
+  const marbles = [SHOOTER, ...LOOKS].map(createMarble); marbles.forEach(m => scene.add(m.mesh));
   marbles.forEach((m, i) => shared.glass.value[i].copy(m.glow));
   const dots = Array.from({ length: 6 }, (_, i) => { const m = new THREE.Mesh(new THREE.CircleGeometry(.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3cf', transparent: true, opacity: i ? .96 : .6, toneMapped: false, fog: false, depthWrite: false })); scene.add(m); return m; });
   await RAPIER.init();
 
   const camera = new THREE.PerspectiveCamera(REF_FOV, 1, 1, 9000), start: Vec = { x: gripCenter.x, y: gripCenter.y, z: gripCenter.z };
-  const targets = TARGETS.map(t => { const g = groundAt(...t.px); return { x: g.x, z: g.z }; });
+  let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9);
+  const newRound = () => new Round(start, SHOOTER_RADIUS, deal(seed++, LOOKS.length, RING), RING);
   type Phase = 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'return' | 'end';
-  let round = new Round(start, shooterRadius, targets, TARGET_RADIUS, RING), phase: Phase = 'aim', origin: Vec = { ...start }, from: Vec = { ...start };
+  let round = newRound(), phase: Phase = 'aim', origin: Vec = { ...start }, from: Vec = { ...start };
   let angle = 0, yaw = 0, base = 0, press = 0, pressAngle = 0, downX = 0, power = 0, since = 0, last = 0, acc = 0, pointer: number | null = null, dirty = true, shadows = true, clearAt = 0, ratio = 1;
   const follow = new THREE.Vector3(), message = (text: string, ms = 1000) => { $('message').textContent = text; clearAt = performance.now() + ms; };
 
@@ -65,7 +64,7 @@ async function run() {
   }
   function gauge() { $('power').style.transform = `scaleX(${power})`; $('power').parentElement!.setAttribute('aria-valuenow', String(Math.round(power * 100))); }
   function reset() {
-    round.free(); round = new Round(start, shooterRadius, targets, TARGET_RADIUS, RING); origin = { ...start }; phase = 'aim'; yaw = base = 0; angle = round.aim(start); power = 0; pointer = null; shadows = true;
+    round.free(); round = newRound(); origin = { ...start }; phase = 'aim'; yaw = base = 0; angle = round.center(start); power = 0; pointer = null; shadows = true;
     marbles.forEach(m => m.mesh.quaternion.identity()); $('end').hidden = true; message('', 0); gauge(); hud(); sound.rolling(0);
   }
   function resize() {
@@ -97,8 +96,8 @@ async function run() {
       sound.rolling(round.running ? round.speed(0) : 0);
       if (!round.running && now - since > 700) { phase = 'rest'; since = now; power = 0; gauge(); hud(); }
     } else if (phase === 'rest' && now - since > 550) {
-      if (round.over) { phase = 'end'; const out = TARGETS.length - round.remaining; $('total').textContent = `${round.points} pts`; $('summary').textContent = `${out} de ${TARGETS.length} fora do círculo em ${round.shots} ${round.shots === 1 ? 'teco' : 'tecos'}`; $('end').hidden = false; $('again').focus({ preventScroll: true }); }
-      else { origin = round.next(); base = angle = round.aim(origin); yaw = origin.x === start.x && origin.z === start.z ? 0 : angle; phase = 'return'; since = now; }
+      if (round.over) { phase = 'end'; const out = LOOKS.length - round.remaining; $('total').textContent = `${round.points} pts`; $('summary').textContent = `${out} de ${LOOKS.length} fora do círculo em ${round.shots} ${round.shots === 1 ? 'teco' : 'tecos'}`; $('end').hidden = false; $('again').focus({ preventScroll: true }); }
+      else { origin = round.next(); base = angle = round.center(origin); yaw = origin.x === start.x && origin.z === start.z ? 0 : angle; phase = 'return'; since = now; }
       hud();
     } else if (phase === 'return') { dirty = shadows = true; if (now - since > 620) { phase = 'aim'; hud(); } }
     if (clearAt && now > clearAt) { $('message').textContent = ''; clearAt = 0; }
@@ -114,14 +113,16 @@ async function run() {
     const snap = phase === 'fly' ? Math.min(1, (now - since) / 45) * (1 - ease(clamp((now - since - 120) / 300))) : 0, squeeze = phase === 'charge' ? power : phase === 'flick' ? power * (1 - clamp((now - since) / 55)) : 0;
     hand.pose(squeeze, snap); const tremble = squeeze * .035 * Math.sin(now * .046);
     wrist.position.set(9 * away + tremble, -4.5 * away, 20 * away + .55 * squeeze); hand.root.visible = away < .995; if (phase === 'fly' && now - since < 700) shadows = true;
+    // Na mão ela tem o tamanho da pegada; em voo chega ao tamanho de jogo, igual ao das burquinhas comuns.
+    const grown = phase === 'fly' ? clamp((now - since) / 160) : 1;
     marbles.forEach((m, i) => {
       const held = i === 0 && (aiming || phase === 'return'), body = round.bodies[i]; m.mesh.visible = held || body.isEnabled();
-      if (held) { m.mesh.position.copy(offset.set(tremble, start.y, .55 * squeeze)).applyAxisAngle(up, -yaw).add(rig.position); m.mesh.scale.setScalar(phase === 'return' ? 1 - travel : 1); if (phase === 'return') m.mesh.quaternion.identity(); }
-      else if (m.mesh.visible) { const p = round.position(i), q = body.rotation(); m.mesh.position.set(p.x, p.y, p.z); m.mesh.quaternion.set(q.x, q.y, q.z, q.w); m.mesh.scale.setScalar(1); }
-      const s = m.mesh.position; shared.marbles.value[i].set(s.x, m.mesh.visible ? s.y : -500, s.z, m.radius * m.mesh.scale.x);
+      if (held) { m.mesh.position.copy(offset.set(tremble, start.y, .55 * squeeze)).applyAxisAngle(up, -yaw).add(rig.position); m.mesh.scale.setScalar(shooterRadius * (phase === 'return' ? Math.max(.001, 1 - travel) : 1)); if (phase === 'return') m.mesh.quaternion.identity(); }
+      else if (m.mesh.visible) { const p = round.position(i), q = body.rotation(); m.mesh.position.set(p.x, p.y, p.z); m.mesh.quaternion.set(q.x, q.y, q.z, q.w); m.mesh.scale.setScalar(i ? round.radii[i] : shooterRadius + (SHOOTER_RADIUS - shooterRadius) * grown); }
+      const s = m.mesh.position; shared.marbles.value[i].set(s.x, m.mesh.visible ? s.y : -500, s.z, m.mesh.scale.x);
     });
     // Linha de mira: pontos no chão até perto do primeiro alvo
-    let hit = 34; for (let i = 1; i < round.bodies.length; i++) { if (round.out[i]) continue; const p = round.position(i), dx = p.x - origin.x, dz = origin.z - p.z, along = dx * Math.sin(angle) + dz * Math.cos(angle), side = Math.abs(dx * Math.cos(angle) - dz * Math.sin(angle)); if (side < TARGET_RADIUS + shooterRadius && along > 0) hit = Math.min(hit, along - TARGET_RADIUS); }
+    let hit = 34; for (let i = 1; i < round.bodies.length; i++) { if (round.out[i]) continue; const p = round.position(i), dx = p.x - origin.x, dz = origin.z - p.z, along = dx * Math.sin(angle) + dz * Math.cos(angle), side = Math.abs(dx * Math.cos(angle) - dz * Math.sin(angle)); if (side < round.radii[i] + SHOOTER_RADIUS && along > 0) hit = Math.min(hit, along - round.radii[i]); }
     dots.forEach((d, i) => { d.visible = phase === 'aim' || phase === 'charge'; const t = 3.4 + (hit - 5.2) * (i + .3) / dots.length; d.position.set(origin.x + Math.sin(angle) * t, .09, origin.z - Math.cos(angle) * t); d.scale.setScalar(.62 + .55 * Math.min(1, i / 3)); });
     // Câmera
     camera.fov = portrait ? 74 : REF_FOV; camera.updateProjectionMatrix();

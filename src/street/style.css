@@ -32,6 +32,6 @@ button:focus-visible{outline:.2em solid #ffd471;outline-offset:.15em}
 #loading[data-result=ok]{opacity:0;pointer-events:none}
 #loading[data-result=ok] *{visibility:hidden}
 @media(orientation:portrait){:root{--u:clamp(.62rem,2.75vw,1.15rem)}#hint{bottom:max(6.4em,calc(env(safe-area-inset-bottom) + 6em))}#message{top:20%}}
-@media(max-aspect-ratio:3/2) and (orientation:landscape){#hint{bottom:max(6.4em,calc(env(safe-area-inset-bottom) + 6em))}}
+@media(max-aspect-ratio:2/1) and (orientation:landscape){#hint{bottom:max(6.4em,calc(env(safe-area-inset-bottom) + 6em))}}
 @media(max-height:480px){:root{--u:clamp(.56rem,2.9vh,.8rem)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

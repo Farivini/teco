@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Baked } from './bake.ts';
 import { MAX_MARBLES, patch } from './light.ts';
 
-export const RING = { x: -1.2, z: -86, radius: 45 };
+export const RING = { x: -1.2, z: -65, radius: 28 };
 const TILE = 47;
 
 /** Sombra, luz focada pelo vidro e contato das burquinhas, calculados analiticamente no chão. */

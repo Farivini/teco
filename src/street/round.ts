@@ -8,25 +8,48 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 export type Vec = { x: number; y: number; z: number };
 export type Ring = { x: number; z: number; radius: number };
 export type Hit = { type: 'glass'; speed: number } | { type: 'goal'; id: number; combo: number };
+export type Target = { x: number; z: number; radius: number };
+/** Força (m/s na menor e na maior carga), freio da terra (m/s²) e peso da jogadeira em relação a uma burquinha igual. */
+export type Tuning = { slow: number; fast: number; roll: number; heavy: number };
+/**
+ * Escolhido por varredura (checks/street-balance.test.ts): a melhor faixa fica perto de 50–75%. Com tudo, a jogadeira
+ * passa por cima das burquinhas próximas e some da área.
+ */
+export const TUNING: Tuning = { slow: .85, fast: 7, roll: 2.5, heavy: 1 };
+/** Raio (cm) da jogadeira em jogo e dos três tamanhos de burquinha, com a chance de cada um. */
+export const SHOOTER_RADIUS = 1.5, SIZES = [{ radius: 1.1, chance: .3 }, { radius: 1.5, chance: .55 }, { radius: 2.25, chance: .15 }];
 export const SHOTS = 5, TICK = 1 / 240;
-const ROLL = 1.12, SHOOTER_MASS = .009, TARGET_MASS = .013, LIMIT = 190;
+/** Massa (kg) por cm³ de raio ao cubo: todas são do mesmo vidro, então o peso acompanha o tamanho. */
+const GLASS = .0105, LIMIT = 190;
 /** Unidades do Rapier por metro, e centímetros por unidade. */
 const M = 10, CM = 10;
+
+/** Sorteio repetível: a mesma semente dá os mesmos tamanhos e posições. */
+export function deal(seed: number, count: number, ring: Ring): Target[] {
+  let s = seed >>> 0; const list: Target[] = [];
+  const random = () => { s = s + 0x6d2b79f5 >>> 0; let t = Math.imul(s ^ s >>> 15, s | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const radii = Array.from({ length: count }, () => { let u = random(); return (SIZES.find(z => (u -= z.chance) < 0) ?? SIZES[1]).radius; });
+  for (let tries = 0; list.length < count; tries++) {
+    const a = random() * Math.PI * 2, d = ring.radius * Math.min(.8, .5 + tries / 2000) * Math.sqrt(random()), radius = radii[list.length], t = { x: ring.x + Math.cos(a) * d, z: ring.z + Math.sin(a) * d, radius };
+    if (list.every(o => Math.hypot(o.x - t.x, o.z - t.z) > o.radius + radius + .6)) list.push(t);
+  }
+  return list;
+}
 
 export class Round {
   readonly world: RAPIER.World;
   readonly bodies: RAPIER.RigidBody[] = [];
   readonly out: boolean[] = [];
   readonly hits: Hit[] = [];
-  readonly targetRadius: number; readonly shooterRadius: number; readonly start: Vec; readonly ring: Ring;
+  readonly radii: number[]; readonly start: Vec; readonly ring: Ring; readonly tuning: Tuning;
   shots = 0; points = 0; combo = 0; running = false; ticks = 0;
   private quiet: number[] = [];
   private queue = new RAPIER.EventQueue(true);
   private handles = new Map<number, number>();
   private speeds: number[] = [];
 
-  constructor(start: Vec, shooterRadius: number, targets: { x: number; z: number }[], targetRadius: number, ring: Ring) {
-    this.start = start; this.shooterRadius = shooterRadius; this.targetRadius = targetRadius; this.ring = ring;
+  constructor(start: Vec, shooterRadius: number, targets: Target[], ring: Ring, tuning = TUNING) {
+    this.start = start; this.radii = [shooterRadius, ...targets.map(t => t.radius)]; this.ring = ring; this.tuning = tuning;
     this.world = new RAPIER.World({ x: 0, y: -9.81 * M, z: 0 }); this.world.timestep = TICK;
     this.world.createCollider(RAPIER.ColliderDesc.cuboid(60, 2, 60).setTranslation(0, -2, 0).setFriction(.6).setRestitution(.18).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min));
     const make = (p: Vec, r: number, mass: number) => {
@@ -35,13 +58,13 @@ export class Round {
       this.handles.set(c.handle, this.bodies.length); this.bodies.push(body); this.out.push(false); this.quiet.push(0); this.speeds.push(0);
     };
     const cfg = this.world.integrationParameters; cfg.numSolverIterations = 6; cfg.maxCcdSubsteps = 4;
-    make(start, shooterRadius, SHOOTER_MASS);
-    for (const t of targets) make({ x: t.x, y: targetRadius, z: t.z }, targetRadius, TARGET_MASS);
+    make(start, shooterRadius, GLASS * shooterRadius ** 3 * tuning.heavy);
+    for (const t of targets) make({ x: t.x, y: t.radius, z: t.z }, t.radius, GLASS * t.radius ** 3);
     this.world.step(); // registra os colisores antes de adormecer os alvos
     this.bodies[0].setEnabled(false); for (const b of this.bodies.slice(1)) b.sleep();
   }
   position(i: number): Vec { const p = this.bodies[i].translation(); return { x: p.x * CM, y: p.y * CM, z: p.z * CM }; }
-  radius(i: number) { return i ? this.targetRadius : this.shooterRadius; }
+  radius(i: number) { return this.radii[i]; }
   /** Velocidade horizontal em m/s. */
   speed(i: number) { const b = this.bodies[i]; if (!b.isEnabled()) return 0; const v = b.linvel(); return Math.hypot(v.x, v.z) / M; }
   get remaining() { return this.out.slice(1).filter(o => !o).length; }
@@ -50,7 +73,7 @@ export class Round {
   /** angle: 0 = -z, positivo para a direita. */
   fire(from: Vec, angle: number, power: number) {
     if (this.running || this.over) return false;
-    const v = (.85 + 2.6 * Math.max(0, Math.min(1, power))) * M, b = this.bodies[0], r = this.shooterRadius / CM;
+    const { slow, fast } = this.tuning, v = (slow + (fast - slow) * Math.max(0, Math.min(1, power))) * M, b = this.bodies[0], r = this.radii[0] / CM;
     b.setEnabled(true); b.setTranslation({ x: from.x / CM, y: from.y / CM, z: from.z / CM }, true); b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
     b.setLinvel({ x: Math.sin(angle) * v, y: -.12 * M, z: -Math.cos(angle) * v }, true);
     b.setAngvel({ x: -Math.cos(angle) * v / r * .8, y: 0, z: -Math.sin(angle) * v / r * .8 }, true);
@@ -64,11 +87,16 @@ export class Round {
       const p = b.translation(), v = b.linvel(), w = b.angvel(), s = Math.hypot(v.x, v.z);
       this.speeds[i] = Math.hypot(v.x, v.y, v.z) / M;
       if (p.y - this.radius(i) / CM < .015 && s > 1e-4) { // resistência da terra ao rolamento
-        const k = Math.max(0, 1 - ROLL * M * TICK / s);
+        const k = Math.max(0, 1 - this.tuning.roll * M * TICK / s);
         b.setLinvel({ x: v.x * k, y: v.y, z: v.z * k }, true); b.setAngvel({ x: w.x * k, y: w.y * .995, z: w.z * k }, true);
       }
     });
     this.world.step(this.queue);
+    // Uma burquinha prensada por outra pode afundar vários milímetros num só passo; volta à superfície sem ganhar impulso.
+    this.bodies.forEach((b, i) => {
+      if (!b.isEnabled() || b.isSleeping()) return; const p = b.translation(), floor = this.radii[i] / CM;
+      if (p.y < floor - .01) { const v = b.linvel(); b.setTranslation({ x: p.x, y: floor - .005, z: p.z }, true); if (v.y < 0) b.setLinvel({ x: v.x, y: 0, z: v.z }, true); }
+    });
     this.queue.drainCollisionEvents((a, b, started) => {
       const i = this.handles.get(a), j = this.handles.get(b); if (!started || i === undefined || j === undefined) return;
       const speed = Math.max(this.speeds[i], this.speeds[j]); if (speed > .04) this.hits.push({ type: 'glass', speed });
@@ -77,7 +105,7 @@ export class Round {
     this.bodies.forEach((b, i) => {
       if (!b.isEnabled()) return;
       const p = b.translation(), v = b.linvel(), x = p.x * CM, z = p.z * CM;
-      if (i && !this.out[i] && Math.hypot(x - this.ring.x, z - this.ring.z) > this.ring.radius + this.targetRadius) {
+      if (i && !this.out[i] && Math.hypot(x - this.ring.x, z - this.ring.z) > this.ring.radius + this.radii[i]) {
         this.out[i] = true; this.combo++; this.points += this.combo * 100; this.hits.push({ type: 'goal', id: i, combo: this.combo });
       }
       if (Math.abs(x) > LIMIT || z < -LIMIT || z > 60) { b.setEnabled(false); return; }
@@ -95,10 +123,12 @@ export class Round {
     this.bodies.forEach((b, i) => { if (i && this.out[i]) b.setEnabled(false); });
     const s = this.bodies[0], p = this.position(0), alive = s.isEnabled();
     s.setEnabled(false);
-    let front = -Infinity; for (let i = 1; i < this.bodies.length; i++) if (!this.out[i]) front = Math.max(front, this.position(i).z);
-    const valid = alive && p.z > front + this.targetRadius + 9 && p.z <= this.start.z + 12 && Math.abs(p.x) < 42;
+    let front = -Infinity; for (let i = 1; i < this.bodies.length; i++) if (!this.out[i]) front = Math.max(front, this.position(i).z + this.radii[i]);
+    const valid = alive && p.z > front + 9 && p.z <= this.start.z + 12 && Math.abs(this.center(p)) < .8;
     return valid ? { x: p.x, y: this.start.y, z: p.z } : { ...this.start };
   }
+  /** Direção do meio do círculo: a mira parte daqui e o jogador escolhe o alvo. */
+  center(from: Vec) { return Math.atan2(this.ring.x - from.x, from.z - this.ring.z); }
   /** Direção do alvo restante mais próximo. */
   aim(from: Vec) {
     let best = Infinity, angle = 0;
