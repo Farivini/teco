@@ -10,7 +10,7 @@ for (const viewport of [{width:393,height:852},{width:852,height:393}]) {
     const state=page.locator('#loading');
     await expect(state).toHaveAttribute('data-result','ok',{timeout:30000});
     await expect(state).toHaveAttribute('data-phase','ready');
-    await expect(state).toHaveAttribute('data-ball-z','-5.420');
+    await expect(state).toHaveAttribute('data-ball-z','-5.820');
     const data=()=>state.evaluate(e=>({...e.dataset}));
     const before=await data();
     expect(Number(before.triangles)).toBeGreaterThan(1000);
@@ -28,7 +28,7 @@ for (const viewport of [{width:393,height:852},{width:852,height:393}]) {
     await expect.poll(async()=>Number((await data()).ballY),{timeout:15000}).toBeLessThan(1.2);
     await page.locator('#reset').tap();
     await expect(state).toHaveAttribute('data-phase','ready');
-    await expect(state).toHaveAttribute('data-ball-z','-5.420');
+    await expect(state).toHaveAttribute('data-ball-z','-5.820');
     await page.locator('#view-toggle').tap();
     await expect(page.locator('#view-toggle')).toHaveText('Primeira pessoa');
     await page.locator('#view-toggle').tap();

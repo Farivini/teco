@@ -12,16 +12,21 @@ const resetButton=document.querySelector<HTMLButtonElement>('#reset')!;
 const viewButton=document.querySelector<HTMLButtonElement>('#view-toggle')!;
 
 function dirtMaterial(){
-  const m=new THREE.MeshStandardMaterial({color:0x795036,roughness:.95});
+  const m=new THREE.MeshStandardMaterial({color:0x66442d,roughness:.93});
   m.onBeforeCompile=s=>{
     s.vertexShader='varying vec3 dirtP;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ndirtP=position;');
     s.fragmentShader=`varying vec3 dirtP;
       float hash2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
       float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+vec2(1,1)),f.x),f.y);}
     `+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-      vec2 p=dirtP.xy;float n=n2(p*.14)*.44+n2(p*.9)*.25+n2(p*3.5)*.20+n2(p*12.)*.11;
-      diffuseColor.rgb*=.65+n*.68;
-      diffuseColor.rgb+=vec3(.055,.03,.016)*smoothstep(.57,.85,n2(p*7.));
+      vec2 p=dirtP.xy;float coarse=n2(p*.16),fine=n2(p*5.5),grit=n2(p*14.);float n=coarse*.46+n2(p*.9)*.25+fine*.20+grit*.09;
+      diffuseColor.rgb*=.46+n*.95;
+      diffuseColor.rgb+=vec3(.043,.023,.013)*smoothstep(.60,.90,fine);
+    `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      float relief=coarse*.085+fine*.022+grit*.01;
+      vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition);
+      vec3 a=cross(sy,normal),b=cross(normal,sx);float det=dot(sx,a);
+      normal=normalize(max(abs(det),1.e-9)*normal-sign(det)*(dFdx(relief)*a+dFdy(relief)*b));
     `);
   };m.customProgramCacheKey=()=> 'hand-stage-dirt';return m;
 }
@@ -52,12 +57,12 @@ async function run(){
   const scene=new THREE.Scene();scene.background=new THREE.Color('#8e7861');
   scene.fog=new THREE.Fog('#8e7861',80,260);
   const pmrem=new THREE.PMREMGenerator(renderer);
-  const room=new RoomEnvironment();const env=pmrem.fromScene(room,.04);scene.environment=env.texture;scene.environmentIntensity=.40;room.dispose();pmrem.dispose();
+  const room=new RoomEnvironment();const env=pmrem.fromScene(room,.04);scene.environment=env.texture;scene.environmentIntensity=.29;room.dispose();pmrem.dispose();
   const camera=new THREE.PerspectiveCamera(50,1,.1,450);
-  const sun=new THREE.DirectionalLight('#ffdbad',2.1);sun.position.set(-28,42,-22);sun.castShadow=true;
-  sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-26;sun.shadow.camera.right=26;sun.shadow.camera.top=26;sun.shadow.camera.bottom=-26;sun.shadow.camera.near=1;sun.shadow.camera.far=100;sun.shadow.normalBias=.035;sun.shadow.bias=-.00012;
+  const sun=new THREE.DirectionalLight('#ffe0b4',3.0);sun.position.set(-28,29,9);sun.castShadow=true;
+  sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-26;sun.shadow.camera.right=26;sun.shadow.camera.top=26;sun.shadow.camera.bottom=-26;sun.shadow.camera.near=1;sun.shadow.camera.far=100;sun.shadow.normalBias=.02;sun.shadow.bias=-.00012;
   sun.target.position.set(0,1,0);scene.add(sun,sun.target);
-  const fill=new THREE.HemisphereLight('#b9d8ff','#6d4030',.87);scene.add(fill);
+  const fill=new THREE.HemisphereLight('#bbd4ff','#76523f',.68);scene.add(fill);
   const floor=new THREE.Mesh(new THREE.PlaneGeometry(550,550),dirtMaterial());floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
   const hand=new ProceduralHand();scene.add(hand.root);
   const marble=createMarble(marbleRadius);scene.add(marble);marble.position.copy(gripCenter);
@@ -81,8 +86,8 @@ async function run(){
   }
   function updateCamera(){
     const portrait=camera.aspect<.8;
-    if(side){camera.position.set(portrait?24:26,portrait?16:13,portrait?14:11);camera.lookAt(0,3,-2);}
-    else{camera.position.set(portrait?-3.4:-3.0,portrait?18.5:15.5,portrait?31:27);camera.lookAt(portrait?-.7:-1.8,1.5,portrait?-10:-9.6);}
+    if(side){camera.position.set(portrait?-28:-26,portrait?13:11,portrait?14:11);camera.lookAt(0,3,-2);}
+    else{camera.position.set(portrait?-4.3:-4.8,portrait?14:11.5,portrait?28:25);camera.lookAt(portrait?-.7:-1.5,3.1,-15);}
   }
   function down(e:PointerEvent){
     if(e.button!==0||pointer!==null)return;
@@ -114,7 +119,7 @@ async function run(){
       hand.pose(charge,0);hand.root.position.x=Math.sin(now*.045)*.035*charge;marble.position.copy(gripCenter).add(hand.root.position);power(charge);dirty=true;
     }else if(phase==='flick'){
       const t=(now-releaseAt)/100;
-      hand.root.position.x=0;hand.pose(charge*(1-Math.min(1,t)),Math.min(1,t));
+      hand.root.position.x=0;hand.pose(charge*(1-Math.min(1,t/.58)),0);marble.position.copy(gripCenter);
       if(t>=.58){
         body.setTranslation({x:marble.position.x/100,y:marble.position.y/100,z:marble.position.z/100},true);
         body.setRotation({x:0,y:0,z:0,w:1},true);body.setEnabled(true);
@@ -123,7 +128,7 @@ async function run(){
         phase='roll';status.dataset.phase='roll';dotGroup.visible=false;acc=0;button.textContent='Outro teco';
       }dirty=true;
     }else if(phase==='roll'){
-      const ms=now-releaseAt,t=Math.min(1,ms/440);const extension=ms<100?ms/100:Math.max(0,1-(ms-100)/340);hand.pose(0,extension);hand.root.position.set(.8*t,.07*t,2.2*t);
+      const ms=now-releaseAt,t=Math.min(1,ms/440);const afterContact=Math.max(0,ms-58);const extension=afterContact<65?afterContact/65:Math.max(0,1-(afterContact-65)/317);hand.pose(0,extension);hand.root.position.set(.8*t,.07*t,2.2*t);
       acc+=elapsed;while(acc>=world.timestep){world.step();acc-=world.timestep;}
       const p=body.translation(),r=body.rotation();marble.position.set(p.x*100,p.y*100,p.z*100);marble.quaternion.set(r.x,r.y,r.z,r.w);
       const vel=body.linvel();const active=Math.hypot(vel.x,vel.y,vel.z)>.012||t<1;dirty=dirty||active;

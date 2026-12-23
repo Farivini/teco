@@ -3,33 +3,45 @@ import { ellipsoid, segment, surface, evaluate, type Form, type Point } from './
 
 const V = (p: Point) => new THREE.Vector3(...p);
 type Digit = { id: number; points: Point[]; widths: number[]; depth: number[]; nail: Point; nailSize: [number, number]; nailDirection: Point };
+// Rest pose in centimetres: right fist supported on the ulnar edge.
+// The three lower fingertips fold inward against the palm instead of splaying.
+// The index hook and the retracted thumb leave a small pocket for the shooter.
 const digits: Digit[] = [
-  { id:1, points:[[-2.0,2.9,-3.3],[-3.0,3.9,-5.0],[-2.9,5.0,-5.7],[-1.78,5.51,-5.20]], widths:[.98,.89,.78],depth:[.98,.85,.78],nail:[-2.15,5.48,-5.21],nailSize:[.69,.57],nailDirection:[-.06,.66,.75] },
-  { id:2, points:[[-2.9,2.45,-1.70],[-4.0,3.65,-2.75],[-3.65,4.70,-1.16],[-1.89,4.96,-1.16]],widths:[.98,.95,.83],depth:[1.05,.91,.85],nail:[-2.05,4.99,-1.15],nailSize:[.80,.66],nailDirection:[.03,.37,.93] },
-  { id:3, points:[[-2.85,1.65,.38],[-4.13,2.3,-.42],[-3.90,3.34,.90],[-2.18,3.78,1.40]],widths:[.92,.88,.78],depth:[.99,.87,.80],nail:[-2.31,3.79,1.36],nailSize:[.76,.61],nailDirection:[.04,.32,.95] },
-  { id:4, points:[[-2.15,1.3,2.34],[-3.88,1.48,1.76],[-3.65,2.09,3.20],[-2.30,2.38,3.65]],widths:[.78,.73,.67],depth:[.81,.71,.65],nail:[-2.45,2.40,3.62],nailSize:[.66,.51],nailDirection:[.05,.30,.95] },
-  { id:5, points:[[2.39,3.02,1.48],[1.48,4.55,-1.69],[.99,5.05,-3.03],[-.20,5.17,-3.81]],widths:[1.43,1.02,.92],depth:[1.40,.98,.82],nail:[.10,5.25,-3.65],nailSize:[.67,.65],nailDirection:[.77,.28,-.57] },
+  { id:1, points:[[-2.0,3.1,-3.0],[-2.93,4.07,-4.65],[-2.70,5.35,-5.32],[-1.64,5.72,-5.13]],
+    widths:[1.00,.90,.80],depth:[1.02,.88,.75],nail:[-2.00,5.56,-5.14],nailSize:[.56,.46],nailDirection:[-.11,.59,.80] },
+  { id:2, points:[[-2.69,2.48,-1.25],[-3.90,3.66,-2.66],[-3.06,4.81,-2.15],[-1.42,5.16,-1.90]],
+    widths:[1.02,1.00,.88],depth:[1.05,.95,.82],nail:[-1.68,5.12,-1.96],nailSize:[.62,.49],nailDirection:[-.10,.31,.95] },
+  { id:3, points:[[-2.60,1.92,.40],[-3.93,2.78,-.71],[-3.08,3.72,-.46],[-1.57,4.32,-.11]],
+    widths:[.98,.94,.84],depth:[1.00,.89,.78],nail:[-1.87,4.28,-.18],nailSize:[.59,.46],nailDirection:[-.06,.27,.96] },
+  { id:4, points:[[-2.05,1.24,2.02],[-3.53,1.80,1.22],[-2.94,2.62,1.57],[-1.90,3.27,1.99]],
+    widths:[.82,.79,.70],depth:[.84,.76,.68],nail:[-2.10,3.22,1.95],nailSize:[.51,.40],nailDirection:[-.09,.48,.87] },
+  { id:5, points:[[2.22,3.10,1.14],[1.99,4.79,-1.81],[1.17,5.45,-3.37],[.05,5.43,-4.25]],
+    widths:[1.56,1.13,.89],depth:[1.46,1.03,.78],nail:[.28,5.50,-4.11],nailSize:[.62,.50],nailDirection:[.81,.12,-.57] },
 ];
-export const gripCenter = new THREE.Vector3(-.31,5.36,-5.42);
+export const gripCenter = new THREE.Vector3(-.32,5.41,-5.82);
 export const marbleRadius = .84;
 
 function skinForms() {
   const f: Form[] = [];
-  // Forearm, wrist, hypothenar (little-finger heel), palm and thenar eminence.
-  const armAxis = V([.63,.015,1]), upper = V([0,1,0]);
-  f.push(ellipsoid([7.6,2.95,16.3],[11.8,2.73,2.72],.85,0,armAxis,upper));
-  f.push(ellipsoid([4.8,2.58,10.65],[6.0,2.28,2.14],.85,0,armAxis,upper));
-  f.push(ellipsoid([2.35,2.23,5.95],[3.45,1.94,1.91],.75,0,armAxis,upper));
-  f.push(ellipsoid([.37,2.25,1.30],[2.60,2.20,3.87],.85));
-  f.push(ellipsoid([-.70,1.68,2.62],[1.95,1.68,2.13],.58));
-  f.push(ellipsoid([.98,2.71,-1.16],[2.55,2.48,2.83],.65));
-  f.push(ellipsoid([1.96,3.40,-.78],[1.90,2.55,2.15],.63));
-  f.push(ellipsoid([-.93,2.33,-2.61],[1.73,1.87,2.44],.52));
+  // Anatomical mass, from the flexor forearm to the palm heel.
+  const armAxis = V([.66,.045,1]), upper = V([0,1,0]);
+  f.push(ellipsoid([7.72,3.04,16.65],[11.8,2.80,2.91],.90,0,armAxis,upper));
+  f.push(ellipsoid([5.87,2.75,12.57],[6.0,2.55,2.42],.85,0,armAxis,upper));
+  f.push(ellipsoid([3.43,2.20,7.40],[4.10,1.96,1.95],.70,0,armAxis,upper));
+  f.push(ellipsoid([2.26,2.10,5.35],[2.84,1.95,1.86],.60,0,armAxis,upper));
+  // Two gentle longitudinal bulges and the radial wrist prominence.
+  f.push(ellipsoid([5.35,3.52,11.48],[5.00,1.34,1.35],.42,0,armAxis,upper));
+  f.push(ellipsoid([3.51,2.58,5.74],[1.95,1.26,1.12],.48,0,armAxis,upper));
+  f.push(ellipsoid([.18,2.12,1.23],[2.43,2.02,3.85],.77));
+  f.push(ellipsoid([-.40,1.57,2.14],[2.05,1.56,2.28],.54)); // hypothenar
+  f.push(ellipsoid([.97,2.78,-1.08],[2.30,2.47,2.87],.61)); // palm
+  f.push(ellipsoid([1.98,3.74,-1.07],[1.99,2.88,2.70],.58)); // thenar
+  f.push(ellipsoid([-.99,2.37,-2.46],[1.82,1.91,2.48],.47));
   for(const d of digits){
     for(let i=0;i<3;i++){
       const a=d.points[i],b=d.points[i+1];
-      f.push(segment(a,b,d.widths[i],d.depth[i],i===0?.45:.28,d.id,V(d.nailDirection)));
-      if(i>0)f.push(ellipsoid(a,[d.widths[i]*.92,d.depth[i]*.92,d.widths[i]*.93],.22,d.id));
+      f.push(segment(a,b,d.widths[i],d.depth[i],i===0?.40:.33,d.id,V(d.nailDirection)));
+      if(i>0)f.push(ellipsoid(a,[d.widths[i]*.94,d.depth[i]*.89,d.widths[i]*.94],.24,d.id));
     }
     const end=d.points[3];
     f.push(ellipsoid(end,[d.widths[2]*.88,d.depth[2]*.94,d.widths[2]*.90],.20,d.id));
@@ -38,13 +50,13 @@ function skinForms() {
 }
 
 const skinVertex = {
-  vary: 'varying vec3 skinPoint;',
-  begin: '#include <begin_vertex>\nskinPoint=position;'
+  vary: 'varying vec3 skinPoint; varying float skinAO;',
+  begin: '#include <begin_vertex>\nskinPoint=position; skinAO=skinOcclusion;'
 };
 function skinMaterial() {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x9e5634, roughness:.57, metalness:0, side:THREE.FrontSide });
+  const mat = new THREE.MeshPhysicalMaterial({color:0x92573c,roughness:.48,metalness:0,clearcoat:.16,clearcoatRoughness:.46,side:THREE.FrontSide});
   mat.onBeforeCompile = shader => {
-    shader.vertexShader = skinVertex.vary+'\n'+shader.vertexShader.replace('#include <begin_vertex>',skinVertex.begin);
+    shader.vertexShader = skinVertex.vary+'\nattribute float skinOcclusion;\n'+shader.vertexShader.replace('#include <begin_vertex>',skinVertex.begin);
     shader.fragmentShader = skinVertex.vary + `
       float h3(vec3 q){return fract(sin(dot(q,vec3(127.1,311.7,74.7)))*43758.5453);}
       float smoothNoise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
@@ -55,8 +67,8 @@ function skinMaterial() {
        float warmth=smoothstep(0.35,0.85,broad);
        float pore=smoothstep(.67,.92,fine);
        float sand=smoothstep(.90,.99,grain)*smoothstep(.60,.85,smoothNoise(p*5.));
-       diffuseColor.rgb*=vec3(.94+warmth*.11,.91+broad*.13,.89+broad*.10);
-       diffuseColor.rgb*=1.-pore*.12-sand*.075;
+       diffuseColor.rgb*=vec3(.90+warmth*.17,.86+broad*.20,.86+broad*.17)*skinAO;
+       diffuseColor.rgb*=1.-pore*.045-sand*.026;
        float heel=smoothstep(0.1,2.6,p.z)*(1.-smoothstep(-1.,3.7,p.x));
        diffuseColor.rgb+=vec3(.038,.012,.012)*heel;
        float fold=0.;
@@ -75,12 +87,27 @@ function skinMaterial() {
        float linePhase=p.z+.24*sin(p.y*1.1)+.14*sin(p.x*2.7);
        float line=abs(fract(linePhase*1.12)-.50);
        fold+=fingerMask*exp(-pow(line/.072,2.))*.28;
-       diffuseColor.rgb *= 1.-clamp(fold*.23,0.,.27);
+       // Fine surface creases follow skin tension; no mapped texture.
+       float stretched=p.z-.60*p.x+.13*sin(p.y*4.7);
+       float fineFold=(1.-smoothstep(.015,.16,abs(fract(stretched*5.2+broad*.35)-.5)));
+       float microWrinkle=fineFold*(.22+fingerMask*.6+wristMask*.40);
+       float armMask=smoothstep(6.,9.,p.z)*smoothstep(4.0,5.0,p.y)*(1.-smoothstep(19.,24.,p.z));
+       float vein=exp(-pow((p.x-.58*p.z+.85+.25*sin(p.z*.8))/.23,2.))*armMask;
+       diffuseColor.rgb*=1.-clamp(fold*.24,0.,.28)-microWrinkle*.027;
+       diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.75,1.03,.98),vein*.30);
+
     `).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor=clamp(roughnessFactor+smoothNoise(skinPoint*25.)*.17-.055,.38,.78);
+        roughnessFactor=clamp(roughnessFactor+fine*.11-.025+fold*.08,.34,.72);
+    `).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        // Surface-gradient bump mapping in centimetres. Skin detail stays attached when skinned.
+        float relief=(fine-.5)*.0045+(broad-.5)*.018-fold*.018-microWrinkle*.0035;
+        vec3 sX=dFdx(-vViewPosition),sY=dFdy(-vViewPosition);
+        vec3 r1=cross(sY,normal),r2=cross(normal,sX);
+        float det=dot(sX,r1);
+        normal=normalize(max(abs(det),1.e-9)*normal-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));
     `);
   };
-  mat.customProgramCacheKey=()=> 'teco-procedural-skin-01';
+  mat.customProgramCacheKey=()=> 'teco-procedural-skin-02';
   return mat;
 }
 
@@ -99,10 +126,10 @@ function nailGeometry(forms: Form[], d: Digit) {
     const p=center.clone().addScaledVector(along,x*d.nailSize[0]).addScaledVector(across,y*d.nailSize[1]*(1-.10*x));
     let lo=-.43,hi=1.7;
     for(let j=0;j<18;j++){const mid=(lo+hi)*.5;if(evaluate(forms.filter(f=>f.digit===d.id),p.clone().addScaledVector(normal,mid))<0)lo=mid;else hi=mid;}
-    p.addScaledVector(normal,hi+.025+.037*(1-t*t));
+    p.addScaledVector(normal,hi+.008+.012*(1-t*t));
     pos.push(...p);
     const edge=THREE.MathUtils.smoothstep(t,.73,1),tip=THREE.MathUtils.smoothstep(x,.68,1);
-    const color=new THREE.Color('#a76452').lerp(new THREE.Color('#dcb59c'),edge*.14+tip*.20);
+    const color=new THREE.Color('#a46652').lerp(new THREE.Color('#e1bba1'),edge*.08+tip*.36);
     col.push(color.r,color.g,color.b);
   }
   for(let r=0;r<rings;r++)for(let i=0;i<sectors;i++){
@@ -131,6 +158,19 @@ export class ProceduralHand {
     this.thumb.position.set(1.68,4.00,-1.13);
     this.index.position.set(-2.52,3.55,-3.65);
     rootBone.add(this.thumb,this.index);this.bones=[rootBone,this.thumb,this.index];
+    // Local visibility from the same implicit anatomy, to emphasize the gaps between digits.
+    const positions=geom.getAttribute('position'),normals=geom.getAttribute('normal');
+    const occlusion=new Float32Array(positions.count),p=new THREE.Vector3(),n=new THREE.Vector3(),q=new THREE.Vector3();
+    for(let i=0;i<positions.count;i++){
+      p.fromBufferAttribute(positions,i);n.fromBufferAttribute(normals,i);
+      let shade=0;
+      for(const d of [.24,.52,.90]){
+        const distance=evaluate(forms,q.copy(p).addScaledVector(n,d));
+        shade+=THREE.MathUtils.clamp(1-distance/d,0,1);
+      }
+      occlusion[i]=1-.40*shade/3;
+    }
+    geom.setAttribute('skinOcclusion',new THREE.BufferAttribute(occlusion,1));
     this.addWeights(geom);
     this.skin=new THREE.SkinnedMesh(geom,skinMaterial());
     this.skin.add(rootBone);this.skin.bind(new THREE.Skeleton(this.bones));
@@ -139,7 +179,7 @@ export class ProceduralHand {
     for(const d of digits){
       const geo=nailGeometry(forms,d);
       this.addWeights(geo);
-      const nail=new THREE.SkinnedMesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.42,metalness:0,side:THREE.DoubleSide}));
+      const nail=new THREE.SkinnedMesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.37,metalness:0,side:THREE.DoubleSide}));
       this.root.add(nail);nail.bind(this.skin.skeleton,this.skin.bindMatrix);nail.frustumCulled=false;
       nail.castShadow=false; nail.receiveShadow=true;this.nails.push(nail);
     }
