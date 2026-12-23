@@ -8,8 +8,8 @@ const TILE = 47;
 
 /** Sombra, luz focada pelo vidro e contato das burquinhas, calculados analiticamente no chão. */
 const MARBLES = /* glsl */`
-  uniform vec4 marbles[${MAX_MARBLES}];uniform vec3 glass[${MAX_MARBLES}];
-  vec3 marbleSun(vec3 p){vec3 c=vec3(1.);for(int i=0;i<${MAX_MARBLES};i++){vec4 m=marbles[i];vec3 d=m.xyz-p;float t=dot(d,sunDir);if(t<-m.w||dot(d,d)>m.w*m.w*30.)continue;
+  uniform vec4 marbles[${MAX_MARBLES}];uniform vec3 glass[${MAX_MARBLES}];uniform int marbleCount;
+  vec3 marbleSun(vec3 p){vec3 c=vec3(1.);for(int i=0;i<${MAX_MARBLES};i++){if(i>=marbleCount)break;vec4 m=marbles[i];vec3 d=m.xyz-p;float t=dot(d,sunDir);if(t<-m.w||dot(d,d)>m.w*m.w*30.)continue;
       vec3 off=d-sunDir*t;float l=length(off)/m.w,soft=.10+.045*max(0.,t)/m.w;float s=1.-smoothstep(1.-soft,1.+soft,l);
       // foco: mancha brilhante e colorida dentro da sombra
       vec2 q=(p.xz-m.xz)/m.w+sunDir.xz/length(sunDir.xz)*.95;float along=dot(q,sunDir.xz/length(sunDir.xz)),across=dot(q,vec2(-sunDir.z,sunDir.x)/length(sunDir.xz));
@@ -17,7 +17,7 @@ const MARBLES = /* glsl */`
       float arc=exp(-pow((l-.62)/.10,2.))*.18;
       vec3 focus=glass[i]*(hot*4.2+wide*.60+arc)+vec3(1.,.9,.7)*pow(hot,3.)*2.2;
       c=mix(c,vec3(.03)+focus,s);}return c;}
-  float marbleContact(vec3 p){float a=1.;for(int i=0;i<${MAX_MARBLES};i++){vec4 m=marbles[i];float h=max(0.,m.y-m.w-p.y)/m.w,l=length(p.xz-m.xz)/m.w;a*=1.-.72*exp(-l*l*3.2)*exp(-h*2.5);}return a;}
+  float marbleContact(vec3 p){float a=1.;for(int i=0;i<${MAX_MARBLES};i++){if(i>=marbleCount)break;vec4 m=marbles[i];float h=max(0.,m.y-m.w-p.y)/m.w,l=length(p.xz-m.xz)/m.w;a*=1.-.72*exp(-l*l*3.2)*exp(-h*2.5);}return a;}
 `;
 /** Área cercada pelo meio-fio e a sombra que ele faz no chão. */
 const CURB_LIGHT = /* glsl */`
@@ -67,5 +67,6 @@ export function createGround(b: Baked) {
     output: 'outgoingLight*=marbleContact(vPos)*curbContact(vPos);',
   });
   const mesh = new THREE.Mesh(relief(), material); mesh.receiveShadow = true; mesh.frustumCulled = false;
+  mesh.renderOrder = 1; // depois da mão e do cenário: só paga pelos pixels que aparecem
   return mesh;
 }

@@ -9,15 +9,20 @@
   <link rel="stylesheet" href="/src/street/style.css">
 </head>
 <body>
-  <canvas id="view" aria-label="Rua de terra com seis burquinhas dentro de um círculo de giz. Arraste para mirar, segure para carregar e solte para o teco."></canvas>
+  <canvas id="view" aria-label="Rua de terra com burquinhas dentro de um círculo de giz. Arraste para mirar, segure para carregar e solte para o teco."></canvas>
   <div class="shade" aria-hidden="true"></div>
-  <div class="pill" id="turn"><b>TECO</b><b id="count">1/5</b><span id="pips" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
-  <div class="pill" id="points"><b id="score">0</b><small>PTS</small></div>
-  <div class="pill" id="force"><em>Teco Clássico</em><div class="gauge" role="progressbar" aria-label="Força" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power"></i></div></div>
+  <div class="pill" id="turn" data-player="0"><i class="ball" aria-hidden="true"></i><b id="name">Jogador 1</b></div>
+  <div class="pill" id="points" role="group" aria-label="Burquinhas de cada um"><i class="ball" data-player="0" aria-label="Jogador 1"></i><b id="t0">7</b><small>×</small><b id="t1">7</b><i class="ball" data-player="1" aria-label="Jogador 2"></i></div>
+  <div class="pill" id="force"><em>Força</em><div class="gauge" role="progressbar" aria-label="Força" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power"></i></div></div>
   <p id="hint">Arraste para mirar · segure e solte</p>
   <div id="message" role="status" aria-live="polite"></div>
-  <nav><button id="sound" type="button" aria-label="Som" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path id="waves" d="M16 8.5q3.4 3.5 0 7M18.6 6q6 6 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><button id="reset" type="button" aria-label="Recomeçar rodada"><svg viewBox="0 0 24 24"><path d="M5.5 12a6.5 6.5 0 1 0 2-4.7M5 4v4.2h4.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></nav>
-  <section id="end" hidden><h1 id="total">0 pts</h1><p id="summary"></p><button id="again" type="button">Jogar de novo</button></section>
+  <nav><button id="sound" type="button" aria-label="Som" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path id="waves" d="M16 8.5q3.4 3.5 0 7M18.6 6q6 6 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><button id="reset" type="button" aria-label="Menu da partida"><svg viewBox="0 0 24 24"><path d="M5.5 12a6.5 6.5 0 1 0 2-4.7M5 4v4.2h4.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></nav>
+  <section class="card" id="menu"><h1>Teco</h1><p>Dois jogadores no mesmo celular. Cada um tem 7 burquinhas e uma jogadeira.</p>
+    <h2>Quantas cada um põe no círculo?</h2><div class="choice"><button type="button" data-stake="3">3</button><button type="button" data-stake="4">4</button><button type="button" data-stake="7">Todas<small>partida longa</small></button></div>
+    <ul><li>Tirou do círculo e sua jogadeira saiu: joga de novo.</li><li>Parou dentro: devolve tudo o que ganhou.</li><li>Acertou a jogadeira do outro: leva o que ele tirou na rodada.</li><li>Acaba quando o círculo esvazia. Ganha quem tiver mais.</li></ul>
+    <button type="button" class="plain" id="resume" hidden>Continuar partida</button></section>
+  <section class="card" id="pass" hidden><h1 id="who">Jogador 1</h1><p id="why"></p><button type="button" class="main" id="go">Jogar</button></section>
+  <section class="card" id="end" hidden><h1 id="total"></h1><p id="summary"></p><button type="button" class="main" id="again">Revanche</button><button type="button" class="plain" id="change">Mudar aposta</button></section>
   <div id="loading"><b>TECO</b><span>Montando a rua…</span></div>
   <script type="module" src="/src/street/main.ts"></script>
 </body>

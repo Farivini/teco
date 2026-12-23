@@ -21,11 +21,25 @@ function wave(x: number, z: number) {
   const i = Math.floor(x), j = Math.floor(z), f = (t: number) => t * t * t * (t * (t * 6 - 15) + 10), u = f(x - i), v = f(z - j);
   const a = lattice(i, j), b = lattice(i + 1, j), c = lattice(i, j + 1), d = lattice(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
-/** Altura do chão. Plano sob a mão na marca inicial e junto ao meio-fio; a inclinação nunca vence o atrito de uma burquinha parada. */
+/** Altura do chão; fora da área, a da calçada. Plano sob a mão na marca inicial e junto ao meio-fio; a inclinação nunca vence o atrito de uma burquinha parada. */
 export function height(x: number, z: number) {
-  const edge = room(x, z); if (edge <= 0) return 0;
+  const edge = room(x, z); if (edge <= 0) return edge < -CURB.width * .9 ? CURB.height - .35 : 0;
   const hand = Math.hypot(x, Math.max(0, -21 - z, z - 14));
   return (wave(x / 25 + 3.3, z / 25 + 8.1) * .85 + wave(x / 11 + 40.7, z / 11 + 2.9) * .24) * smooth(9, 24, hand) * smooth(0, 14, edge);
+}
+/**
+ * Quanto a mão precisa subir para jogar deste ponto nesta direção: o meio-fio ou outra bolinha atrás da jogadeira
+ * ocupa o lugar do punho, então ele se apoia em cima.
+ */
+export function lift(x: number, z: number, angle: number, others: { x: number; z: number; radius: number }[] = []) {
+  const dx = Math.sin(angle), dz = -Math.cos(angle); let space = Infinity, up = 0;
+  for (let back = 3; back <= 15; back += 3) for (const side of [-5, 0, 7]) space = Math.min(space, room(x - dx * back - dz * side, z - dz * back + dx * side));
+  up = CURB.height * (1 - smooth(0, 4, space));
+  for (const o of others) {
+    const ox = o.x - x, oz = o.z - z, back = -(ox * dx + oz * dz), side = -ox * dz + oz * dx, gap = Math.hypot(Math.max(0, -back, back - 15), Math.max(0, -5 - side, side - 7)) - o.radius;
+    up = Math.max(up, (o.radius * 2 + .3) * (1 - smooth(0, 3, gap)));
+  }
+  return up;
 }
 export function slope(x: number, z: number) { const e = .5; return { x: (height(x + e, z) - height(x - e, z)) / (2 * e), z: (height(x, z + e) - height(x, z - e)) / (2 * e) }; }
 

@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import { ARENA, CELL, CURB, curbPath, height, room, solidStones, STONE_SCALE, stoneShape } from './field.ts';
+import { ARENA, CELL, CURB, curbPath, height, solidStones, STONE_SCALE, stoneShape } from './field.ts';
 
 /**
  * Regras e física de uma rodada. Posições em cm, como na cena.
@@ -8,7 +8,7 @@ import { ARENA, CELL, CURB, curbPath, height, room, solidStones, STONE_SCALE, st
  */
 export type Vec = { x: number; y: number; z: number };
 export type Ring = { x: number; z: number; radius: number };
-export type Hit = { type: 'glass'; speed: number } | { type: 'stone'; speed: number } | { type: 'goal'; id: number; combo: number };
+export type Hit = { type: 'glass'; speed: number } | { type: 'stone'; speed: number } | { type: 'goal'; id: number; count: number };
 export type Target = { x: number; z: number; radius: number };
 /** Força (m/s na menor e na maior carga), freio da terra (m/s²) e peso da jogadeira em relação a uma burquinha igual e quanto o meio-fio devolve. */
 export type Tuning = { slow: number; fast: number; roll: number; heavy: number; curb: number };
@@ -19,20 +19,22 @@ export type Tuning = { slow: number; fast: number; roll: number; heavy: number; 
 export const TUNING: Tuning = { slow: .85, fast: 7, roll: 2.5, heavy: 1, curb: .5 };
 /** Raio (cm) da jogadeira em jogo e dos três tamanhos de burquinha, com a chance de cada um. */
 export const SHOOTER_RADIUS = 1.5, SIZES = [{ radius: 1.1, chance: .3 }, { radius: 1.5, chance: .55 }, { radius: 2.25, chance: .15 }];
-export const SHOTS = 5, TICK = 1 / 240;
+export const TICK = 1 / 240;
 /** Massa (kg) por cm³ de raio ao cubo: todas são do mesmo vidro, então o peso acompanha o tamanho. */
 const GLASS = .0105;
 /** Unidades do Rapier por metro, e centímetros por unidade. */
 const M = 10, CM = 10;
 
+export function dice(seed: number) { let s = seed >>> 0; return () => { s = s + 0x6d2b79f5 >>> 0; let t = Math.imul(s ^ s >>> 15, s | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+export function drawSize(random: () => number) { let u = random(); return (SIZES.find(z => (u -= z.chance) < 0) ?? SIZES[1]).radius; }
 /** Sorteio repetível: a mesma semente dá os mesmos tamanhos e posições. */
-export function deal(seed: number, count: number, ring: Ring): Target[] {
-  let s = seed >>> 0; const list: Target[] = [];
-  const random = () => { s = s + 0x6d2b79f5 >>> 0; let t = Math.imul(s ^ s >>> 15, s | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  const radii = Array.from({ length: count }, () => { let u = random(); return (SIZES.find(z => (u -= z.chance) < 0) ?? SIZES[1]).radius; });
-  for (let tries = 0; list.length < count; tries++) {
-    const a = random() * Math.PI * 2, d = ring.radius * Math.min(.8, .5 + tries / 2000) * Math.sqrt(random()), radius = radii[list.length], t = { x: ring.x + Math.cos(a) * d, z: ring.z + Math.sin(a) * d, radius };
-    if (list.every(o => Math.hypot(o.x - t.x, o.z - t.z) > o.radius + radius + .6) && solidStones.every(o => Math.hypot(o.x - t.x, o.z - t.z) > o.size + radius)) list.push(t);
+export function deal(seed: number, count: number, ring: Ring): Target[] { const random = dice(seed); return scatter(random, Array.from({ length: count }, () => drawSize(random)), ring); }
+/** Lugares livres dentro do círculo para burquinhas destes raios, longe das que já estão no chão. */
+export function scatter(random: () => number, radii: number[], ring: Ring, taken: Target[] = []): Target[] {
+  const list: Target[] = [];
+  for (let tries = 0; list.length < radii.length; tries++) {
+    const a = random() * Math.PI * 2, d = ring.radius * Math.min(.85, .5 + tries / 2000) * Math.sqrt(random()), radius = radii[list.length], t = { x: ring.x + Math.cos(a) * d, z: ring.z + Math.sin(a) * d, radius };
+    if ([...taken, ...list].every(o => Math.hypot(o.x - t.x, o.z - t.z) > o.radius + radius + .6) && solidStones.every(o => Math.hypot(o.x - t.x, o.z - t.z) > o.size + radius)) list.push(t);
   }
   return list;
 }
@@ -64,13 +66,21 @@ function quaternion(x: number, y: number, z: number) {
   return { x: s1 * c2 * c3 + c1 * s2 * s3, y: c1 * s2 * c3 - s1 * c2 * s3, z: c1 * c2 * s3 + s1 * s2 * c3, w: c1 * c2 * c3 - s1 * s2 * s3 };
 }
 
+/** Altura (cm) do centro da burquinha na pegada, com a mão apoiada no chão. */
+export const GRIP = 4.4;
+/**
+ * Física de um teco. O corpo 0 é a jogadeira; os demais são as outras bolinhas da área (a jogadeira rival inclusive),
+ * na ordem recebida. As regras ficam em match.ts.
+ */
 export class Round {
   readonly world: RAPIER.World;
   readonly bodies: RAPIER.RigidBody[] = [];
   readonly out: boolean[] = [];
   readonly hits: Hit[] = [];
   readonly radii: number[]; readonly start: Vec; readonly ring: Ring; readonly tuning: Tuning;
-  shots = 0; points = 0; combo = 0; running = false; ticks = 0;
+  /** Bolinhas tocadas diretamente pela jogadeira. */
+  readonly touched = new Set<number>();
+  count = 0; running = false; ticks = 0;
   private quiet: number[] = [];
   private queue = new RAPIER.EventQueue(true);
   private handles = new Map<number, number>();
@@ -99,16 +109,17 @@ export class Round {
   /** Velocidade horizontal em m/s. */
   speed(i: number) { const b = this.bodies[i]; if (!b.isEnabled()) return 0; const v = b.linvel(); return Math.hypot(v.x, v.z) / M; }
   get remaining() { return this.out.slice(1).filter(o => !o).length; }
-  get over() { return !this.running && (this.shots >= SHOTS || this.remaining === 0); }
 
   /** angle: 0 = -z, positivo para a direita. */
   fire(from: Vec, angle: number, power: number) {
-    if (this.running || this.over) return false;
+    if (this.running) return false;
     const { slow, fast } = this.tuning, v = (slow + (fast - slow) * Math.max(0, Math.min(1, power))) * M, b = this.bodies[0], r = this.radii[0] / CM;
     b.setEnabled(true); b.setTranslation({ x: from.x / CM, y: from.y / CM, z: from.z / CM }, true); b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
-    b.setLinvel({ x: Math.sin(angle) * v, y: -.12 * M, z: -Math.cos(angle) * v }, true);
+    // Com a mão elevada o teco sai inclinado para baixo, para tocar o chão à mesma distância de um teco rasteiro.
+    const usual = (GRIP - this.radii[0]) / 100, drop = (from.y - height(from.x, from.z) - this.radii[0]) / 100, dip = .12 + Math.max(0, drop - usual) / Math.sqrt(2 * usual / 9.81);
+    b.setLinvel({ x: Math.sin(angle) * v, y: -dip * M, z: -Math.cos(angle) * v }, true);
     b.setAngvel({ x: -Math.cos(angle) * v / r * .8, y: 0, z: -Math.sin(angle) * v / r * .8 }, true);
-    this.shots++; this.combo = 0; this.running = true; this.ticks = 0; this.quiet.fill(0); return true;
+    this.count = 0; this.touched.clear(); this.running = true; this.ticks = 0; this.quiet.fill(0); return true;
   }
   step() {
     if (!this.running) return;
@@ -131,6 +142,7 @@ export class Round {
     this.queue.drainCollisionEvents((a, b, started) => {
       const i = this.handles.get(a), j = this.handles.get(b); if (!started) return;
       if (i === undefined || j === undefined) { const k = i ?? j, speed = k === undefined ? 0 : this.speeds[k]; if (speed > .25 && this.hard.has(i === undefined ? a : b)) this.hits.push({ type: 'stone', speed }); return; }
+      if (!i || !j) this.touched.add(i + j);
       const speed = Math.max(this.speeds[i], this.speeds[j]); if (speed > .04) this.hits.push({ type: 'glass', speed });
     });
     let still = true;
@@ -138,7 +150,7 @@ export class Round {
       if (!b.isEnabled()) return;
       const p = b.translation(), v = b.linvel(), x = p.x * CM, z = p.z * CM;
       if (i && !this.out[i] && Math.hypot(x - this.ring.x, z - this.ring.z) > this.ring.radius + this.radii[i]) {
-        this.out[i] = true; this.combo++; this.points += this.combo * 100; this.hits.push({ type: 'goal', id: i, combo: this.combo });
+        this.out[i] = true; this.hits.push({ type: 'goal', id: i, count: ++this.count });
       }
       if (b.isSleeping()) return;
       this.quiet[i] = Math.hypot(v.x, v.y, v.z) < .018 * M ? this.quiet[i] + 1 : 0;
@@ -146,24 +158,12 @@ export class Round {
     });
     if (still || this.ticks > 240 * 12) this.running = false;
   }
-  /**
-   * Próximo ponto de jogo: onde a burquinha parou, se houver alvo à frente e espaço para a mão;
-   * caso contrário, volta à marca inicial. Alvos já retirados saem da área.
-   */
-  next(): Vec {
-    this.bodies.forEach((b, i) => { if (i && this.out[i]) b.setEnabled(false); });
-    const s = this.bodies[0], p = this.position(0);
-    s.setEnabled(false);
-    let front = -Infinity; for (let i = 1; i < this.bodies.length; i++) if (!this.out[i]) front = Math.max(front, this.position(i).z + this.radii[i]);
-    const valid = room(p.x, p.z) > 6 && p.z > front + 9 && p.z <= this.start.z + 12 && Math.abs(this.center(p)) < .8;
-    return valid ? { x: p.x, y: this.start.y + height(p.x, p.z), z: p.z } : { ...this.start };
-  }
   /** Direção do meio do círculo: a mira parte daqui e o jogador escolhe o alvo. */
   center(from: Vec) { return Math.atan2(this.ring.x - from.x, from.z - this.ring.z); }
   /** Direção do alvo restante mais próximo. */
   aim(from: Vec) {
     let best = Infinity, angle = 0;
-    for (let i = 1; i < this.bodies.length; i++) { if (this.out[i]) continue; const p = this.position(i), d = Math.hypot(p.x - from.x, p.z - from.z); if (d < best && p.z < from.z) { best = d; angle = Math.atan2(p.x - from.x, from.z - p.z); } }
+    for (let i = 1; i < this.bodies.length; i++) { if (this.out[i]) continue; const p = this.position(i), d = Math.hypot(p.x - from.x, p.z - from.z); if (d < best) { best = d; angle = Math.atan2(p.x - from.x, from.z - p.z); } }
     return angle;
   }
   free() { this.queue.free(); this.world.free(); }

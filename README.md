@@ -19,8 +19,8 @@ O teste de navegador local executa a compilação previamente produzida por `npm
 ## Continuidade
 O arquivo [AGENTS.md](AGENTS.md) registra acordos, estado das etapas e passagem de trabalho entre Codex e Claude. O arquivo [CLAUDE.md](CLAUDE.md) aponta para a mesma fonte.
 
-## Teco na rua (V0.3)
-Abra `/rua.html`. Arraste para mirar, segure para carregar e solte para o teco (no teclado: setas e espaço). São cinco tecos por rodada; cada burquinha que sai do círculo vale 100, com combo no mesmo teco. Tamanhos e posições são sorteados a cada rodada; `?seed=N` repete um sorteio. O relevo e as pedras desviam as burquinhas, e o meio-fio em volta da área as devolve. Tudo é gerado por código, sem imagens, modelos ou áudio externos. Parâmetros de inspeção: `?camera=x,y,z` move a câmera e `?debug` expõe a cena em `window.teco`.
+## Teco na rua
+Abra `/rua.html`. Partida para dois no mesmo celular: cada um tem 7 burquinhas e uma jogadeira, e os dois combinam quantas põem no círculo. Arraste para mirar, segure para carregar e solte para o teco (no teclado: setas e espaço). As regras aparecem na abertura e estão em `src/street/match.ts`. O relevo e as pedras desviam as burquinhas, e o meio-fio as devolve. Tudo é gerado por código, sem imagens, modelos ou áudio externos. Parâmetros de inspeção: `?seed=N` repete um sorteio, `?camera=x,y,z` move a câmera e `?debug` expõe a cena e a partida em `window.teco`.
 
 `npm run test:geometry` cobre a mão e a física da rodada; `npm test` cobre as telas.
 

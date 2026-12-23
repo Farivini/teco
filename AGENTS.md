@@ -34,7 +34,7 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 | V1 histórica — fonte autoral do protótipo | Preservada em reference/v1/ |
 | Mão 3D — protótipo isolado (`/hand.html`) | V0.2 preservada como baseline |
 | Cena completa e rodada (`/rua.html`) — mão nova, chão, luz, vidro, cenário, HUD | V0.3 na `main`; mão aprovada por Vinicius em 23/12/2026 |
-| Mecânicas da V1 | Clássico, mira, carga, colisão, pontos, combo e cinco tecos portados. Relevo, pedras, meio-fio e sorteio por semente na branch de Claude. Pendentes: partida em turnos, Cozinho de Galinha, Punho Firme, Rosca |
+| Mecânicas da V1 | Clássico, mira, carga, colisão, pontos, combo e cinco tecos portados. Substituídas pela partida em turnos de Vinicius, com relevo, pedras e meio-fio (branch de Claude). Pendentes: tremor e Mão Firme, Cozinho de Galinha, Punho Firme, Rosca, convite por link |
 | Desempenho em dispositivo físico | Vinicius relatou que a V0.3 roda liso no celular dele; modelo, FPS e tempo de carregamento não medidos |
 | Deploy Vercel | Projeto Teco criado, estudo da mão publicado para avaliação |
 
@@ -144,3 +144,23 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 - Para isso falta cenário atrás do jogador: hoje só há céu e terra nessa direção.
 - Definir o que fazer quando ela para encostada no meio-fio e não cabe a mão.
 - "Devolve tudo" com 7 burquinhas de cada um ficou longo nas simulações da etapa 1; medir de novo com este terreno.
+
+### 2026-12-23 — Claude — etapa 3 (partida em turnos)
+**Decidido por Vinicius:** primeiro, dois jogadores no mesmo celular; no futuro, organizar partida e convidar por link. Jogadeira encostada no meio-fio: a mão se eleva, com a física acompanhando.
+
+**Feito** (`/rua.html`; o modo de cinco tecos saiu):
+- `src/street/match.ts`: regras sem dependência de tela. Aposta de 3, 4 ou 7, tira-início, continuar de onde parou, parou dentro devolve tudo, roubo ao acertar a jogadeira rival, fim com círculo vazio. `round.ts` ficou só com a física de um teco; o corpo 0 é sempre a jogadeira da vez.
+- Mão elevada: `lift()` em `field.ts` sobe o punho até 5 cm quando há meio-fio (ou outra bolinha) embaixo dele, conforme a direção da mira. O teco sai mais alto e inclinado para baixo e toca o chão à mesma distância de um teco comum (29,4 contra 27,8 cm).
+- Joga-se de qualquer lado. `acrossTheStreet()` em `scenery.ts` é o outro lado da rua; a calçada fica na altura do meio-fio.
+- Telas: aposta com resumo das regras, cartão de passar o celular, resultado, revanche, e menu que não perde a partida.
+- **Base do convite por link:** a partida inteira é `seed + stake + log` de tecos, e um teste confirma que refazê-la dá o mesmo resultado. Um link por jogada funcionaria sem servidor; tempo real exige um. Antes disso, falta provar o mesmo resultado entre navegadores diferentes: o Rapier é determinístico, mas `Math.sin`/`atan2`/`hypot` podem variar.
+
+**Interpretações de Claude, a confirmar com Vinicius:**
+- Roubar do rival conta como tirar: se a jogadeira saiu do círculo, joga de novo. O roubo exige toque direto.
+- Jogadeira rival empurrada para dentro do círculo: o dono volta para a linha, sem devolver nada.
+- O tira-início só decide a ordem; as burquinhas voltam ao lugar. "Mais perto" é a distância até o centro do círculo.
+- As burquinhas apostadas são sorteadas, sem escolha manual. Total igual é empate.
+
+**Validação:** 22 testes de física e regras, com 24 partidas completas de 3 ou 4 burquinhas jogadas por robôs (mediana de 29 tecos, de 6 a 101); 7 de navegador. Custo por quadro cerca de 6% acima da V0.3 em renderização por software, no mesmo ambiente. O chão precisa ser desenhado depois do resto (`renderOrder`): sem isso eram 31%. **Não testado em celular físico.**
+
+**Próximo:** etapa 4, tremor visível acima de ~75% de força e especial Mão Firme.

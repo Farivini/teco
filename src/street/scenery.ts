@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch, shared } from './light.ts';
 import { EYE, groundAt, PITCH, rayAt, FOCAL } from './view.ts';
 import { blob, bone, polygonize } from './sdf.ts';
-import { CURB, curbPath, height, STONES, STONE_SCALE, stoneShape } from './field.ts';
+import { ARENA, CURB, curbPath, height, STONES, STONE_SCALE, stoneShape } from './field.ts';
 
 /**
  * Rua brasileira no fim da tarde, montada como diorama a partir da vista de referência.
@@ -81,7 +81,7 @@ type Leaf = { p: THREE.Vector3; dir: THREE.Vector3; roll: number; s: number; hue
 function leaves(list: Leaf[], g: THREE.BufferGeometry, material: THREE.Material) {
   const mesh = new THREE.InstancedMesh(g, material, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), X = V(1, 0, 0), c = new THREE.Color();
   list.forEach((l, i) => { q.setFromUnitVectors(X, l.dir); r.setFromAxisAngle(X, l.roll); mesh.setMatrixAt(i, m.compose(l.p, q.multiply(r), V(l.s, l.s, l.s))); mesh.setColorAt(i, c.setRGB(l.hue, l.sun, l.ao)); });
-  mesh.frustumCulled = false; return mesh;
+  mesh.computeBoundingSphere(); return mesh; // fora do campo de visão, a copa não custa nada
 }
 
 function sky() {
@@ -95,7 +95,7 @@ function sky() {
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }` });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(6000, 32, 20), m); mesh.position.y = EYE; mesh.renderOrder = -2; mesh.frustumCulled = false; return mesh;
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(6000, 32, 20), m); mesh.position.y = EYE; mesh.renderOrder = 2; mesh.frustumCulled = false; return mesh;
 }
 function hills() {
   const group = new THREE.Group();
@@ -108,8 +108,12 @@ function hills() {
   return group;
 }
 
-function house(pxA: number, pxB: number, d: number, topRow: number, roofRow: number, color: number, openings: [x: number, y: number, w: number, h: number, door?: boolean][], deep = 150, yaw = 0) {
-  const a = spot(pxA, d), b = spot(pxB, d), w = b.x - a.x, h = rise(topRow, d), roof = rise(roofRow, d), group = new THREE.Group();
+type Opening = [x: number, y: number, w: number, h: number, door?: boolean];
+function house(pxA: number, pxB: number, d: number, topRow: number, roofRow: number, color: number, openings: Opening[], deep = 150, yaw = 0) {
+  const a = spot(pxA, d); return building(a, spot(pxB, d).x - a.x, rise(topRow, d), rise(roofRow, d), color, openings, deep, yaw);
+}
+function building(a: THREE.Vector3, w: number, h: number, roof: number, color: number, openings: Opening[], deep: number, yaw = 0) {
+  const group = new THREE.Group();
   const g = new THREE.BoxGeometry(w, h + 4, deep); g.translate(w / 2, h / 2 - 2, -deep / 2); group.add(new THREE.Mesh(g, wallMaterial('paint', color)));
   const frame: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
   for (const [x, y, ow, oh] of openings) {
@@ -238,7 +242,7 @@ function curb() {
       vec3 c=mix(stone,vec3(.74,.68,.59)*(.82+.3*m),paint);
       c=mix(vec3(.30,.155,.095)*(.7+.6*m),c,smoothstep(-.2,2.3,vRest.y+(n-.5)*2.4));c*=mix(.28,1.,joint);gC=joint*.9+m*.35+paint*.12;diffuseColor.rgb=c;}`,
     normal: 'normal=bumpBy(normal,-vViewPosition,gC*.35);' });
-  const mesh = new THREE.Mesh(g, concrete); mesh.frustumCulled = false; return mesh;
+  const mesh = new THREE.Mesh(g, concrete); mesh.receiveShadow = true; mesh.frustumCulled = false; return mesh;
 }
 
 /** Pedras, folhas secas e gravetos do primeiro plano. */
@@ -256,9 +260,38 @@ function litter(rand: () => number) {
   }
   const g0 = groundAt(1248, 588), g1 = groundAt(1368, 594), rest = (t: number, y: number) => { const p = g0.clone().lerp(g1, t); return p.setY(height(p.x, p.z) + y); }, twig = tube([rest(0, .5), rest(.4, .75), rest(.7, .6), rest(1, .7)], .42, 14, 7), tm = new THREE.Mesh(twig, plain(0xa8764e, 'twig')); tm.castShadow = tm.receiveShadow = true; group.add(tm);
   const tuft: Leaf[] = [], blade = leafShape(7, .34, .55, 4);
-  for (let i = 0; i < 620; i++) { const right = i < 330, t = rand(), g = groundAt(right ? 1005 + t * 700 : t * 430, right ? 221 + t * 20 : 226 - t * 12); const clump = Math.floor(t * 34); if ((clump * 7919) % 5 < 2) continue; tuft.push({ p: g, dir: V((rand() - .5) * 1.1, 1, (rand() - .5) * .9).normalize(), roll: rand() * 6, s: .5 + rand() * .9, hue: .3 + rand() * .6, sun: .25 + rand() * .6, ao: .8 }); }
+  for (let i = 0; i < 620; i++) { const right = i < 330, t = rand(), g = groundAt(right ? 1005 + t * 700 : t * 430, right ? 221 + t * 20 : 226 - t * 12); const clump = Math.floor(t * 34); if ((clump * 7919) % 5 < 2) continue; tuft.push({ p: g.setY(height(g.x, g.z)), dir: V((rand() - .5) * 1.1, 1, (rand() - .5) * .9).normalize(), roll: rand() * 6, s: .5 + rand() * .9, hue: .3 + rand() * .6, sun: .25 + rand() * .6, ao: .8 }); }
   group.add(leaves(tuft, blade, leafMaterial()));
   return group;
+}
+
+/**
+ * O outro lado da rua, visto quando o teco sai de lá do fundo. Montado de frente para a área e girado meia-volta em
+ * torno do centro dela; medidas em cm a partir desse centro.
+ */
+function acrossTheStreet(rand: () => number, lite: boolean) {
+  const group = new THREE.Group(), green: Leaf[] = [], at = (x: number, d: number) => V(x, 0, -d);
+  const h = rise(-60, 186); // altura dos muros laterais, com que estes se encontram
+  const shrub = (x: number, y: number, d: number, rx: number, ry: number, n: number, size: number, bright: number) => { for (let i = 0; i < n; i++) {
+    const a = rand() * 6.283, e = Math.acos(rand() * 2 - 1), q = Math.cbrt(rand()), k = V(Math.sin(e) * Math.cos(a), Math.cos(e), Math.sin(e) * Math.sin(a)), p = V(x + k.x * rx * q, y + k.y * ry * q, -d + k.z * rx * .5 * q); if (p.y < 5) continue;
+    const lit = Math.max(0, k.y * .5 + .5) * rand(); green.push({ p, dir: k.clone().add(V((rand() - .5) * 1.4, -.5 - rand() * .6, (rand() - .5) * 1.2)).normalize(), roll: rand() * 3, s: size * (.7 + rand() * .6), hue: .3 + rand() * .7, sun: bright * (.10 + lit * lit * 1.5), ao: .28 + .72 * q * (k.z > 0 ? 1 : .6) }); } };
+  group.add(building(at(-205, 172), 128, 66, 92, 0xc7785a, [[.12, .40, .20, .32], [.44, .05, .17, .66, true], [.72, .40, .18, .32]], 120, .10));
+  group.add(building(at(-62, 186), 104, 58, 84, 0x7fae9c, [[.10, .05, .20, .68, true], [.46, .40, .20, .30], [.76, .40, .16, .30]], 110));
+  group.add(panel(at(42, 180), at(150, 172), 40, 44, wallMaterial('paint', 0xd8b46a, 'across'), 6));
+  group.add(gate(at(150, 172), at(206, 160), 47));
+  group.add(panel(at(206, 160), at(300, 42), 50, h + 6, wallMaterial('brick'), 7), panel(at(-330, 72), at(-205, 172), h, 50, wallMaterial('plaster', 0xffffff, 'left'), 7));
+  group.add(building(at(70, 300), 110, 92, 122, 0xd9c08c, [[.2, .5, .2, .25], [.6, .5, .2, .25]], 120, -.05));
+  const trunks = [tube([at(18, 232), at(20, 230).setY(48), at(14, 230).setY(96)], 3.6, 6, 7), tube([at(20, 230).setY(48), at(40, 228).setY(98)], 2.4, 4, 6), tube([at(246, 210), at(250, 208).setY(80)], 3, 4, 6), tube([at(-250, 210), at(-247, 210).setY(80)], 3, 4, 6)];
+  for (const [x, h] of [[-72, 150], [176, 150]]) trunks.push(tube([at(x, 166), at(x, 166).setY(h)], 1.7, 1, 7), tube([at(x - 12, 166).setY(h - 9), at(x + 12, 166).setY(h - 9)], .8, 1, 4));
+  for (const o of [-10, 0, 10]) trunks.push(tube([V(-72 + o, 141, -166), V(52 + o, 132, -166), V(176 + o, 141, -166)], .22, 10, 3));
+  group.add(new THREE.Mesh(mergeGeometries(trunks)!, plain(0x4a3426, 'thin-trunk')));
+  const f = lite ? .7 : 1; for (const [x, y, d, rx, ry, n, size, b] of [[20, 112, 230, 58, 38, 760, 1.05, 1], [70, 96, 236, 40, 28, 360, 1, 1], [-28, 100, 240, 36, 28, 320, 1, .9], [110, 46, 190, 44, 14, 330, .8, 1.05], [250, 92, 208, 50, 36, 420, 1.05, .9], [-250, 92, 210, 52, 36, 420, 1.05, .8], [-140, 98, 300, 60, 34, 300, 1.2, .8]]) shrub(x, y, d, rx, ry, Math.round(n * f), size, b);
+  const crown = leaves(green, leafShape(8.4, 1.7, .35, lite ? 2 : 4), leafMaterial()); group.add(crown);
+  const tuft: Leaf[] = []; for (let i = 0; i < 260; i++) { const x = -200 + rand() * 400, d = (x < -70 ? 171 : x < 42 ? 185 : 176 - Math.max(0, x - 42) * .06); if (Math.floor(x / 13) % 3 === 0) continue; tuft.push({ p: V(x, CURB.height - .4, -d + 1 + rand() * 3), dir: V((rand() - .5) * 1.1, 1, (rand() - .5) * .9).normalize(), roll: rand() * 6, s: .5 + rand() * .9, hue: .3 + rand() * .6, sun: .25 + rand() * .6, ao: .8 }); }
+  const grass = leaves(tuft, leafShape(7, .34, .55, 4), leafMaterial()); group.add(grass);
+  // morros também deste lado
+  const ridge = hills(); ridge.scale.set(-1, 1.15, 1); group.add(ridge);
+  group.rotation.y = Math.PI; group.position.set(ARENA.x, 0, ARENA.z); return group;
 }
 
 export function createScenery(lite = false) {
@@ -285,14 +318,14 @@ export function createScenery(lite = false) {
   // Bicicleta encostada
   const along = w1.clone().sub(w0).normalize(), bikeAt = spot(1212, 262), R = 37 * depthOf(258) / FOCAL, bike = bicycle(R);
   for (let t = 0; t < w0.distanceTo(w1); t += .5) { const p = w0.clone().addScaledVector(along, t).add(V(-along.z, 0, along.x).multiplyScalar(4.2)); if (p.x >= spot(1212, -p.z).x) { bikeAt.copy(p); break; } }
-  bike.position.copy(bikeAt); bike.rotation.set(-.10, -Math.atan2(along.z, along.x), 0, 'YXZ'); group.add(bike);
+  bike.position.copy(bikeAt).setY(CURB.height - .4); bike.rotation.set(-.10, -Math.atan2(along.z, along.x), 0, 'YXZ'); group.add(bike);
   // Postes e fios
   const poles: THREE.BufferGeometry[] = [], tops: THREE.Vector3[] = [];
   for (const [x, d, row, r] of [[559, 640, 60, 1.6], [615, 1000, 113, 1.8], [725, 1150, 112, 1.8], [650, 1900, 150, 2]] as const) { const p = spot(x, d), h = rise(row, d); poles.push(tube([p.clone().setY(-1), p.clone().setY(h)], r, 1, 7)); poles.push(tube([V(p.x - 11, h - 8, p.z), V(p.x + 11, h - 8, p.z)], .8, 1, 4)); tops.push(V(p.x, h - 7, p.z)); }
   const from = V(tops[0].x - 260, tops[0].y + 95, tops[0].z + 330);
   for (const o of [-9, 0, 9]) for (const [a, b] of [[from, tops[0]], [tops[0], tops[1]], [tops[1], tops[3]]]) { const m = a.clone().lerp(b, .5); m.y -= 7; poles.push(tube([a.clone().add(V(o, 0, 0)), m.add(V(o, 0, 0)), b.clone().add(V(o, 0, 0))], .22, 10, 3)); }
   group.add(new THREE.Mesh(mergeGeometries(poles)!, plain(0x4a3a30, 'pole')));
-  group.add(tree(rand, mango), curb());
+  group.add(tree(rand, mango), curb(), acrossTheStreet(random(911), lite));
   // Jardim à esquerda e árvores ao fundo
   for (const [x, y, rx, ry, d, n, s, b] of [[95, 60, 90, 70, 300, 760, .92, .85], [205, 70, 95, 90, 330, 900, .85, 1.0], [320, 96, 74, 74, 350, 720, .75, 1.1], [385, 52, 52, 60, 345, 380, .7, 1.1], [90, 165, 62, 38, 275, 320, .85, .7], [180, 182, 60, 30, 300, 240, .7, .7], [265, 178, 60, 34, 320, 220, .7, .85], [345, 150, 40, 36, 360, 160, .7, 1.0]] as const) bush(garden, rand, x, y, rx, ry, d, n, s, b);
   const trunks: THREE.BufferGeometry[] = [];
@@ -301,7 +334,7 @@ export function createScenery(lite = false) {
   for (const [x, y, rx, ry, d, n, s, b] of [[836, 148, 46, 40, 520, 340, .95, 1.1], [612, 166, 30, 30, 1050, 260, 1.4, .9], [722, 178, 26, 24, 1200, 200, 1.5, .9], [580, 190, 22, 12, 900, 90, 1.3, .7], [1010, 60, 60, 60, 372, 260, .9, .6], [1160, 30, 90, 46, 372, 380, .95, 1.0], [1290, 14, 80, 34, 330, 300, .9, 1.1], [1500, -18, 130, 26, 262, 260, .8, 1.0]] as const) bush(garden, rand, x, y, rx, ry, d, n, s, b);
   // vasos
   const pot = new THREE.LatheGeometry([[0, 0], [5, 0], [6.8, 10], [7.4, 10.4], [7.4, 12], [6, 12]].map(([x, y]) => new THREE.Vector2(x, y)), 20), clay = plain(0x9a5233, 'clay');
-  for (const [x, d, s] of [[84, 268, .95], [272, 330, .8], [140, 280, .7]] as const) { const m = new THREE.Mesh(pot, clay); m.position.copy(spot(x, d)); m.scale.setScalar(s); group.add(m); }
+  for (const [x, d, s] of [[84, 268, .95], [272, 330, .8], [140, 280, .7]] as const) { const m = new THREE.Mesh(pot, clay); m.position.copy(spot(x, d)).setY(CURB.height - .4); m.scale.setScalar(s); group.add(m); }
   const mat = leafMaterial();
   group.add(leaves(mango, leafShape(12.5, 1.65, .45, lite ? 4 : 5), mat), leaves(garden, leafShape(7.6, 1.7, .35, lite ? 2 : 4), mat), litter(rand));
   // Clarão do sol atravessando a copa

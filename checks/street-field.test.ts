@@ -12,7 +12,7 @@ const run = (r: Round, each?: () => void) => { while (r.running) { r.step(); eac
 
 test('relevo: visível, suave, plano sob a mão e no meio-fio', () => {
   let low = 0, high = 0, steep = 0;
-  for (let x = -105; x <= 105; x += 1) for (let z = -159; z <= 35; z += 1) { const h = height(x, z), s = slope(x, z); low = Math.min(low, h); high = Math.max(high, h); steep = Math.max(steep, Math.hypot(s.x, s.z)); }
+  for (let x = -105; x <= 105; x += 1) for (let z = -159; z <= 35; z += 1) { if (room(x, z) < 1) continue; const h = height(x, z), s = slope(x, z); low = Math.min(low, h); high = Math.max(high, h); steep = Math.max(steep, Math.hypot(s.x, s.z)); }
   console.log({ low: +low.toFixed(2), high: +high.toFixed(2), steep: +steep.toFixed(3) });
   assert.ok(high > .5 && low < -.5); assert.ok(9.81 * steep * 5 / 7 < TUNING.roll * .8, 'burquinha parada desceria sozinha');
   for (const [x, z] of [[0, -21], [0, 0], [4, 10], [ARENA.halfX, -60], [0, -159]]) assert.ok(Math.abs(height(x, z)) < .02);

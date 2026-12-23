@@ -3,11 +3,13 @@ import type { Baked } from './bake.ts';
 
 /** Fim de tarde: sol baixo, à esquerda e um pouco à frente do jogador. */
 export const SUN = new THREE.Vector3(-.66, .66, -.36).normalize();
-export const MAX_MARBLES = 7;
+export const MAX_MARBLES = 16;
 export const shared = {
   tNoise: { value: null as THREE.Texture | null }, tSkin: { value: null as THREE.Texture | null }, tDapple: { value: null as THREE.Texture | null }, tWrinkle: { value: null as THREE.Texture | null },
   sunDir: { value: SUN },
   marbles: { value: Array.from({ length: MAX_MARBLES }, () => new THREE.Vector4(0, -100, 0, 1)) },
+  /** Quantas posições acima estão em uso. */
+  marbleCount: { value: 0 },
   glass: { value: Array.from({ length: MAX_MARBLES }, () => new THREE.Color(1, 1, 1)) },
 };
 export function useBaked(b: Baked) { shared.tNoise.value = b.noise; shared.tSkin.value = b.skin; shared.tDapple.value = b.dapple; shared.tWrinkle.value = b.wrinkle; }
