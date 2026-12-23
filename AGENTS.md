@@ -36,7 +36,7 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 | Chão, iluminação, bolinhas e cenário | Pendente de evolução |
 | Portabilidade das mecânicas anteriores à base modular | Pendente |
 | Desempenho em dispositivo físico | Pendente |
-| Deploy Vercel | Configuração versionada; ainda não publicado |
+| Deploy Vercel | Projeto Teco criado, estudo da mão publicado para avaliação |
 
 ## Passagem de trabalho
 ### 2026-12-22 — Codex — V0
@@ -53,3 +53,5 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 - Com raio de 0,84 cm, as distâncias amostradas até a pele em cada lado da pegada são 0,8195 e 0,8165 cm. A lateral inferior chega ao solo com tolerância inferior a 1 mm. Esses testes medem a geometria estática, não colisão dinâmica entre os dedos e a burquinha.
 - Build passou. `npm run test:geometry`: 1/1. `npm test`: 4/4 (2 testes originais e 2 da nova demo com toque em 393×852 e 852×393). Chromium 133 local isolado, não é celular físico. Sem novas dependências ou arquivos de imagem.
 - Limitações: realismo ainda abaixo da imagem conceitual, pele e unhas simplificadas, sem colisores individuais dos dedos ou medição de FPS móvel. O chão é apenas o palco de avaliação. O próximo passo depende da aprovação visual e da sensação do teco de Vinicius; a branch main continua preservada.
+
+- Vercel: projeto `teco` (Node 24.x), primeiro deploy do commit `898cb143c7579bcfd9ffee32f27215d758fd78c2` marcado pela plataforma como production, embora seja uma POC isolada. URL validada por HTTP 200: https://teco-17ux5ubxp-farivinis-projects.vercel.app/hand.html. Proteção de acesso padrão mantida, main não alterada e PR #1 em rascunho. O link aponta para o build testado, anterior a esta anotação documental.
