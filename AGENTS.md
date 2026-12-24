@@ -327,4 +327,10 @@ Comparação que levou à escolha (robô que conhece a regra, aposta 3, 300 part
 ### 2026-12-24 — Claude — jogar com os amigos, em estudo
 **Pedido de Vinicius:** cada um na sua casa, sala com link, 5 burquinhas mais a jogadeira para cada um; quem não está na vez só assiste às bolinhas, com nome em cima de cada uma; escolher a jogadeira; cada bolinha com perfil e nota geral, no estilo das cartinhas do FIFA; chat de voz. O pedido abre a restrição de "sem backend", só para isto e depois de ele escolher o caminho; nada foi contratado nem criado.
 
-Quatro agentes estudam em paralelo e só propõem: sala e sincronização; voz; tela de quem assiste e regras para 3 a 6; jogadeiras e cartinhas.
+Quatro agentes estudaram e só propuseram; nada disso está no jogo. Falta a resposta de Vinicius.
+
+- **Sala e link:** mandar só o teco, cada aparelho refaz a jogada, e um retrato da partida confere e corrige a cada teco. Servidor sugerido: uma sala por link em Cloudflare Durable Objects, com o site na Vercel. Primeiro passo: trocar `Math.sin`, `atan2`, `hypot` e afins de `match`, `round` e `field` por contas próprias, porque Chromium e o motor do Safari diferem na última casa. Só quem joga chama `match.fire`; os outros usam `match.replay`. Só atirar depois do retrato do teco anterior.
+- **Voz:** WebRTC direto, até 4 pessoas, com repasse (TURN) da Cloudflare. No iPhone o som do jogo fica abafado com o microfone aberto. Antes de abrir ao público, ver o ECA Digital. Defeito a corrigir: `sound.ts` só religa o áudio no estado `suspended`, e o iPhone também usa `interrupted`.
+- **Quem assiste:** protótipo com nome só nas jogadeiras e placar para 6. Melhor com 3 ou 4 pessoas, pondo 2 das 5 burquinhas cada. Com 3 ou mais, a ajuda do fim (`AID`) falha: quase sempre ajuda o primeiro da lista.
+- **Jogadeiras:** sete, todas com nota 80 e perfis diferentes, entre 46,8% e 51,9% de vitórias (± 2,3, aposta 3). Nota diferente fica injusta: 85 contra 70 ganhou 63% ± 6. A partida refeita passa a precisar também da escolha de cada um.
+- **Alerta:** com a regra "leva tudo", quase toda partida entre robôs que caçam o líder termina com uma pessoa com tudo.
