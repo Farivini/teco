@@ -259,7 +259,7 @@ As etapas 4 e 5 estão na `main` em `21f0e36`, com autorização de Vinicius.
 
 **Não testado em celular físico.**
 
-### 2026-12-23 — Claude — etapa 7 (mão mais real, chão e virada no fim), pronta para avaliar
+### 2026-12-23 — Claude — etapa 7 (mão mais real, chão e virada no fim)
 A etapa 6 está na `main` em `ccc0ef8`: Vinicius testou no celular e autorizou.
 
 **Pedido por Vinicius:** render da mão mais perto do real, com uma imagem-alvo que ele mandou (não entra no repositório); de pé, os dedos estavam em posições erradas; revisar relevo e textura do chão; partida mais competitiva no fim, no espírito do "bug dos 90" do FIFA.
@@ -299,6 +299,8 @@ A etapa 6 está na `main` em `ccc0ef8`: Vinicius testou no celular e autorizou.
 
 **Ainda fraco:** antebraço sem tendões; Volta e Curva parecidas; sol menos laranja que o da imagem-alvo; falta cascalho miúdo solto.
 
-**Validação:** 78 testes de física, regras, gesto e mão, e 13 de 13 no navegador, com tudo junto. **Nada da etapa 7 foi testado em celular físico.**
+**Validação:** 78 testes de física, regras, gesto e mão, e 13 de 13 no navegador, com tudo junto. Vinicius testou no celular e autorizou: está na `main` em `cb0a81b`.
 
 **Ideia para depois, a decidir com Vinicius:** gerar as mãos uma vez na construção do projeto, e não no aparelho.
+
+**Em investigação (24/12), com um agente:** Vinicius sentiu que, depois de levar as burquinhas do rival, ser acertado por ele não as devolve. Verificar se é defeito ou efeito da regra "só o que tirou naquela rodada" antes de mudar algo.
