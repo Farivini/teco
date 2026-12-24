@@ -126,7 +126,7 @@ async function run() {
     // Nas duas primeiras partidas do aparelho a mão treme pela metade; o cartão avisa.
     let played = 9; try { played = Number(localStorage.getItem('teco.partidas') ?? 0); localStorage.setItem('teco.partidas', String(played + 1)); } catch { /* sem armazenamento */ }
     gentle = played < 2 ? .5 : 1;
-    match = new Match(seed++, stake, RING); round = undefined; last = undefined; resume = null; wiped = sunk = false; sent = 0; balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
+    match = new Match(seed++, stake, RING); round = undefined; last = undefined; resume = null; wiped = sunk = false; sent = took = robbed = 0; balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
     handOver('Tira-início: jogue de trás da linha. Começa quem tirar mais do círculo. Se ninguém tirar, quem chegar mais perto.' + (gentle < 1 ? ' Primeiras partidas: a mão treme menos com força demais.' : ''));
   }
   function handOver(text: string) {
@@ -137,11 +137,14 @@ async function run() {
   }
   /** O rival perdeu a barra durante esta vez: ele fica sabendo ao receber o celular. */
   let wiped = false, sunk = false, sent = 0;
+  /** O que saiu do círculo e o que foi roubado durante a vez toda: o cartão conta a vez, e não só o último teco. */
+  let took = 0, robbed = 0;
   function report(o: Outcome) {
     wiped ||= o.broke; sunk ||= o.sunk; sent += o.sent; const push = o.sunk ? `Rival para dentro${o.sent ? `: devolve ${o.sent}` : ''}` : '';
     if (o.kind === 'order') return message(o.taken ? `Tirou ${o.taken}!` : 'Não tirou nenhuma', 1500);
-    if (o.kind === 'inside') return message([o.returned ? `Parou dentro: devolve ${o.returned}` : 'Parou dentro', push].filter(Boolean).join('  '), 1900);
-    if (o.kind === 'pass') return message(push || (o.bare ? 'O rival não tinha nada para levar' : 'Não tirou nenhuma'), 1500);
+    took += o.taken; robbed += o.stolen;
+    if (o.kind === 'inside') return message([(o.stolen ? `Levou ${o.stolen}, mas parou dentro` : 'Parou dentro') + (o.returned ? `: devolve ${o.returned}` : ''), push].filter(Boolean).join('  '), 1900);
+    if (o.kind === 'pass') return message(push || (o.bare ? o.safe ? 'Não leva: ele ganhou essas em outra rodada' : 'O rival não tinha nada para levar' : 'Não tirou nenhuma'), 1500);
     message([o.taken && `+${o.taken}`, o.stolen && `Levou ${o.stolen} do rival!`, push].filter(Boolean).join('  ') + (o.ready ? '  Mão Firme pronta!' : o.kind === 'again' ? '  Joga de novo' : ''), 1600);
   }
   function advance(o: Outcome) {
@@ -155,7 +158,8 @@ async function run() {
     const rival = NAMES[o.who], where = match.rest[match.who] ? 'Você joga de onde sua jogadeira parou.' : 'Você joga de trás da linha.';
     const lost = wiped ? ' Sua Mão Firme zerou: o outro tirou duas na mesma vez.' : ''; wiped = false;
     const fell = sunk ? ` Ele empurrou sua jogadeira para dentro${sent ? `: você devolveu ${plural(sent)}` : ''}.` : ''; sunk = false; sent = 0;
-    handOver(`${o.kind === 'inside' ? `${rival} parou dentro${o.returned ? ` e devolveu ${plural(o.returned)}` : ''}.` : `${rival} não tirou nenhuma.`}${fell} ${where}${lost}`);
+    const got = [took && `tirou ${plural(took)} do círculo`, robbed && `levou ${robbed} de você`].filter(Boolean).join(' e '); took = robbed = 0;
+    handOver(`${o.kind === 'inside' ? `${rival} parou dentro${o.returned ? ` e devolveu ${plural(o.returned)}` : ''}.` : got ? `${rival} ${got} antes de errar.` : `${rival} não tirou nenhuma.`}${fell} ${where}${lost}`);
   }
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;

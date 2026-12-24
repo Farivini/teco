@@ -303,4 +303,21 @@ A etapa 6 está na `main` em `ccc0ef8`: Vinicius testou no celular e autorizou.
 
 **Ideia para depois, a decidir com Vinicius:** gerar as mãos uma vez na construção do projeto, e não no aparelho.
 
-**Em investigação (24/12), com um agente:** Vinicius sentiu que, depois de levar as burquinhas do rival, ser acertado por ele não as devolve. Verificar se é defeito ou efeito da regra "só o que tirou naquela rodada" antes de mudar algo.
+### 2026-12-24 — Claude — revisão do roubo de burquinhas
+**Relato de Vinicius:** depois de levar as burquinhas do rival, ser acertado por ele não as devolve.
+
+**Resultado:** a regra e a transferência estão certas (2.310 partidas de robôs, nenhuma violação de dono, total ou `haul`). Batida na vez seguinte devolve. Se quem roubou já jogou de novo sem tirar nada, não devolve: é a regra "só o que tirou naquela rodada", e é a causa mais provável do relato.
+
+**Defeito corrigido, só nos textos** (`main.ts`): o cartão dizia "não tirou nenhuma" depois de um roubo seguido de erro; a batida sem efeito dizia que o rival não tinha nada, com o placar mostrando ganhos; roubar e parar dentro escondia o roubo. `Outcome.safe` conta as ganhas de rodadas anteriores que continuam com o rival atingido.
+
+**A decidir com Vinicius** (robô que conhece a regra, aposta 3, 300 partidas cada; bom contra fraco é a fatia de vitórias do bom):
+
+| Regra | Tecos por partida | Virada | Bom contra fraco |
+|---|---|---|---|
+| Atual | 25,8 | 38% | 76% |
+| B: a roubada de você pode voltar a qualquer momento; a do círculo, só na rodada | 27,6 | 42% | 73% |
+| C: leva tudo o que o rival ganhou | 32,1 | 47% | 67% |
+
+Recomendada: B. Não mudar sem a resposta dele.
+
+**Visto e não alterado:** 11% dos tecos mirados na jogadeira rival passam por cima sem encostar, mais com força alta e de perto; burquinha empurrada que toca na jogadeira não conta e não dá aviso.

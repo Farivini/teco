@@ -47,6 +47,15 @@ test('acertou a jogadeira de quem não tirou nada na rodada: não vale, passa a 
   m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 }; const before = m.total(0), o = shoot(m, 0, .3);
   assert.deepEqual([o.stolen, o.bare, o.kind, m.total(0), m.who], [0, true, 'pass', before, 1]);
 });
+test('roubo vai e volta enquanto for da última vez do rival; depois disso não volta, e o resultado conta quantas ficaram', () => {
+  // tecos de verdade, num corredor longe do círculo; os dois jogam sempre um contra o outro ou para o lado vazio
+  const m = staged([{ x: ring.x, z: ring.z - 20 }]), own = m.marbles.find(b => b.place === 'bag')!; own.holder = 1; own.won = true; (m as unknown as { haul: Set<number>[] }).haul[1] = new Set([own.id]);
+  m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 };
+  const hit = () => { const o = shoot(m, facing(m, m.rest[1 - m.who]!), .3); return [o.who, o.kind, o.stolen, o.bare, o.safe, own.holder]; }, miss = () => { const o = shoot(m, facing(m, m.rest[1 - m.who]!) + Math.PI / 2, .05); assert.deepEqual([o.kind, o.stolen, o.bare, o.safe], ['pass', 0, false, 0]); };
+  for (const who of [0, 1, 0, 1]) { assert.deepEqual(hit(), [who, 'again', 1, false, 0, who]); miss(); } // um rouba e erra, o outro bate e leva de volta
+  miss(); assert.equal(m.who, 1); miss(); // o jogador 1, dono dela agora, jogou de novo sem tirar nada: a burquinha já não é da última vez dele
+  assert.deepEqual(hit(), [0, 'pass', 0, true, 1, 1]); assert.equal(m.who, 1);
+});
 test('empurrou o rival para dentro: ele devolve o que ganhou e volta para a linha; o roubo da rodada fica com quem acertou', () => {
   let seen = 0;
   for (let power = .1; power < .5; power += .02) {

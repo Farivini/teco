@@ -123,3 +123,17 @@ test('rua: escolher a pegada, trocar o lado da curva e atirar com ela', async ({
   for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowUp'); await page.keyboard.press('Space'); await expect(s).toHaveAttribute('data-shots', '1', { timeout: 25_000 });
   expect(await page.evaluate(() => (window as unknown as { teco: { match: any } }).teco.match.log[0].grip)).toBe('esquerda'); expect(errors).toEqual([]); await page.close();
 });
+test('rua: roubou e depois errou: o cartão conta ao outro o que ele perdeu; ganhas de outra rodada não voltam, com aviso', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), s = state(page);
+  // A jogadeira rival fica entre a mão e o círculo, que é para onde a mira começa apontada.
+  const setup = (fresh: boolean) => page.evaluate(fresh => {
+    const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco, { ring } = match, own = match.marbles.find((m: any) => m.place === 'bag'); match.phase = 'play'; match.who = 0; Object.assign(own, { holder: 1, won: true }); match.haul[1] = new Set(fresh ? [own.id] : []);
+    match.rest[0] = { x: ring.x, z: ring.z + 160 }; match.rest[1] = { x: ring.x, z: ring.z + 130 }; turn();
+  }, fresh);
+  const shoot = async (ups: number, lefts = 0) => { await expect(s).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 }); for (let i = 0; i < lefts; i++) await page.keyboard.press('ArrowLeft'); for (let i = 0; i < ups; i++) await page.keyboard.press('ArrowUp'); await page.keyboard.press(' '); };
+  await setup(true); await shoot(5); await expect(page.locator('#message')).toContainText('Levou 1 do rival!', { timeout: 60_000 }); await shoot(2, 50);
+  await expect(page.locator('#pass')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#why')).toContainText('Jogador 1 levou 1 de você antes de errar.'); await page.locator('#go').tap(); await expect(s).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 });
+  await setup(false); await shoot(5); await expect(page.locator('#message')).toHaveText('Não leva: ele ganhou essas em outra rodada', { timeout: 60_000 });
+  await expect(page.locator('#why')).toContainText('Jogador 1 não tirou nenhuma.', { timeout: 60_000 }); expect(errors).toEqual([]); await page.close();
+});
