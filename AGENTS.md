@@ -322,6 +322,8 @@ Comparação que levou à escolha (robô que conhece a regra, aposta 3, 300 part
 
 **Visto e não alterado:** 11% dos tecos mirados na jogadeira rival passam por cima sem encostar, mais com força alta e de perto; burquinha empurrada que toca na jogadeira não conta e não dá aviso.
 
+**Ajuda do fim (`AID`) com a regra nova, a decidir com Vinicius:** quem está atrás quando restam 3 já vira 52% ± 7 das vezes **sem ajuda** (era 33% com a regra antiga) e 58% ± 7 com ela, entre robôs iguais, aposta 3, 60 partidas-base. No bom contra fraco, 42% ± 10 sem e 52% ± 10 com (40). A partida foi de cerca de 43 para 56 tecos com estes robôs, que caçam muito o rival. Ou seja, estar na frente no fim deixou de ser vantagem; recomendado desligar (`AID.on = false`). Continua ligada até ele responder.
+
 ### 2026-12-24 — Claude — jogar com os amigos, em estudo
 **Pedido de Vinicius:** cada um na sua casa, sala com link, 5 burquinhas mais a jogadeira para cada um; quem não está na vez só assiste às bolinhas, com nome em cima de cada uma; escolher a jogadeira; cada bolinha com perfil e nota geral, no estilo das cartinhas do FIFA; chat de voz. O pedido abre a restrição de "sem backend", só para isto e depois de ele escolher o caminho; nada foi contratado nem criado.
 
