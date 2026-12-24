@@ -29,8 +29,6 @@ export type Outcome = {
   taken: number; stolen: number; returned: number;
   /** Tocou a jogadeira de um rival que não tinha nada a perder: não conta como acerto. */
   bare: boolean;
-  /** Quantas o rival atingido ganhou em rodadas anteriores e, por isso, continuam dele. */
-  safe: number;
   /** Rival empurrado para dentro do círculo: volta para a linha e devolve `sent` burquinhas. */
   sunk: boolean; sent: number;
   /** Este teco encheu a barra da Mão Firme, ou esvaziou a do rival. */
@@ -52,14 +50,14 @@ export class Match {
   private late = false; private behind = -1;
   round?: Round; ids: number[] = [];
   private tries: { taken: number; gap: number }[] = [];
-  /** O que cada um tirou na última vez que jogou. */
-  private haul: Set<number>[];
+  /** Quantas burquinhas quem joga ganhou desde que recebeu a vez, do círculo ou do rival. */
+  private haul = 0;
   private random: () => number;
   readonly seed: number; readonly stake: number; readonly ring: Ring; readonly players: number; private readonly help: typeof AID;
 
   constructor(seed: number, stake: number, ring: Ring, players = 2, help = AID) {
     this.seed = seed; this.help = help; this.stake = stake; this.ring = ring; this.players = players; this.random = dice(seed);
-    this.rest = Array(players).fill(null); this.focus = Array(players).fill(0); this.haul = Array.from({ length: players }, () => new Set());
+    this.rest = Array(players).fill(null); this.focus = Array(players).fill(0);
     // O mesmo sorteio de tamanhos para todos: ninguém começa em vantagem.
     const sizes = Array.from({ length: BAG }, () => drawSize(this.random));
     for (let p = 0; p < players; p++) sizes.forEach((radius, i) => this.marbles.push({ id: this.marbles.length, radius, x: 0, z: 0, place: i < stake ? 'ring' : 'bag', holder: p, won: false }));
@@ -90,7 +88,7 @@ export class Match {
     const most = cap * DEG, force = round3(power); firm &&= this.canFirm; let steps = budget;
     for (const turn of [0, Math.max(-most, Math.min(most, off)), most / 2, -most / 2].map(round4)) {
       const r = this.launch(shot + turn, force, firm, standing, effect), inside = (i: number) => { const p = r.position(i); return Math.hypot(p.x - this.ring.x, p.z - this.ring.z) <= this.ring.radius; };
-      const won = () => rivals.some((p, i) => r.touched.has(i + 1) && this.haul[p].size > 0) || open && r.out.some((o, i) => o && i > rivals.length);
+      const won = () => rivals.some((p, i) => r.touched.has(i + 1) && this.spoils(p).length) || open && r.out.some((o, i) => o && i > rivals.length);
       for (let n = 0; r.running && n < 300 && steps; n++, steps--) { // basta ver até a jogadeira deixar o alvo e o círculo para trás, com o resto decidido
         r.step(); if (r.ticks % 12) continue; const p = r.position(0), v = r.bodies[0].linvel(), x = p.x - this.ring.x, z = p.z - this.ring.z;
         if (Math.hypot(x, z) > this.ring.radius + 4 && x * v.x + z * v.z > 0 && (won() || Math.hypot(p.x - s.x, p.z - s.z) > span + 15 && r.bodies.every((_, i) => !i || !r.speed(i)))) break;
@@ -113,45 +111,47 @@ export class Match {
     /** Corpo da simulação → jogador (0…) ou burquinha (players + id). */
     this.ids = [this.who, ...rivals, ...marbles.map(m => this.players + m.id)]; return this.round;
   }
+  /** As burquinhas que este jogador ganhou na partida e ainda tem: é o que perde se acertarem a jogadeira dele. */
+  private spoils(p: number) { return this.marbles.filter(m => m.place === 'bag' && m.won && m.holder === p); }
   settle(): Outcome {
     const round = this.round!, who = this.who, p = round.position(0), gap = Math.hypot(p.x - this.ring.x, p.z - this.ring.z), inside = gap <= this.ring.radius, taken: Marble[] = [];
-    let kind: Outcome['kind'], stolen = 0, safe = 0, touched = false, first: number | undefined; const fallen: number[] = [];
+    let kind: Outcome['kind'], stolen = 0, touched = false, first: number | undefined; const fallen: number[] = [];
     this.round = undefined;
     if (this.phase === 'order') {
       // Só decide a ordem: as burquinhas voltam ao lugar e as jogadeiras à linha.
       this.tries.push({ taken: round.count, gap }); kind = 'order';
       if (this.tries.length < this.players) this.who++;
       else { const t = this.tries; first = t.reduce((a, _, b) => t[b].taken > t[a].taken || t[b].taken === t[a].taken && t[b].gap < t[a].gap ? b : a, 0); this.who = first; this.phase = 'play'; }
-      const count = round.count, more = first !== undefined && this.tries.every((t, p) => p === first || t.taken < this.tries[first!].taken); round.free(); return { kind, who, taken: count, stolen, returned: 0, bare: false, safe, sunk: false, sent: 0, ready: false, broke: false, next: this.who, first, more };
+      const count = round.count, more = first !== undefined && this.tries.every((t, p) => p === first || t.taken < this.tries[first!].taken); round.free(); return { kind, who, taken: count, stolen, returned: 0, bare: false, sunk: false, sent: 0, ready: false, broke: false, next: this.who, first, more };
     }
     this.ids.forEach((id, body) => {
       if (!body) return; const at = round.position(body);
       if (id < this.players) { // jogadeira rival, talvez empurrada
         if (Math.hypot(at.x - this.ring.x, at.z - this.ring.z) <= this.ring.radius) fallen.push(id); else this.rest[id] = { x: at.x, z: at.z };
         if (!round.touched.has(body)) return; touched = true;
-        for (const m of this.haul[id]) { const marble = this.marbles[m]; if (marble.place === 'bag' && marble.holder === id && marble.won) { marble.holder = who; this.haul[who].add(m); stolen++; } this.haul[id].delete(m); }
-        safe += this.marbles.filter(m => m.place === 'bag' && m.holder === id && m.won).length;
+        for (const m of this.spoils(id)) { m.holder = who; stolen++; }
       } else { const m = this.marbles[id - this.players]; if (round.out[body]) taken.push(m); else { m.x = at.x; m.z = at.z; } }
     });
-    for (const m of taken) { m.place = 'bag'; m.holder = who; m.won = true; this.haul[who].add(m.id); }
+    for (const m of taken) { m.place = 'bag'; m.holder = who; m.won = true; }
+    this.haul += taken.length + stolen;
     round.free();
     if (inside) fallen.push(who); else this.rest[who] = { x: p.x, z: p.z };
     // Jogadeira dentro do círculo, por conta própria ou empurrada: devolve o que ainda tem de ganho e volta para a linha.
-    // O roubo vem antes, então quem empurrou fica com o que o rival tirou na rodada.
+    // O roubo vem antes, então quem bate no rival e o empurra fica com as ganhas dele; só devolve ao círculo quem foi empurrado por outra burquinha.
     const back = this.marbles.filter(m => m.place === 'bag' && m.won && fallen.includes(m.holder)), returned = back.filter(m => m.holder === who).length, sent = back.length - returned;
-    for (const p of fallen) { this.rest[p] = null; this.haul[p].clear(); } back.forEach(m => { m.place = 'ring'; m.won = false; }); if (back.length) this.spread(back);
+    for (const p of fallen) this.rest[p] = null; back.forEach(m => { m.place = 'ring'; m.won = false; }); if (back.length) this.spread(back);
     kind = inside ? 'inside' : taken.length + stolen ? 'again' : 'pass';
     // Barra: um ponto por teco que tira algo (o próprio especial não conta); errar tira um, parar dentro zera.
     // Quem tira duas ou mais na mesma vez esvazia a do rival.
     const had = this.focus[who]; let broke = false;
     if (inside) this.focus[who] = 0; else if (kind === 'pass') this.focus[who] = Math.max(0, had - 1); else if (!this.firm) this.focus[who] = Math.min(FULL, had + 1);
-    if (this.haul[who].size >= 2) this.focus.forEach((v, p) => { if (p !== who && v) { this.focus[p] = 0; broke = true; } });
+    if (!inside && this.haul >= 2) this.focus.forEach((v, p) => { if (p !== who && v) { this.focus[p] = 0; broke = true; } });
     const ready = this.focus[who] === FULL && had < FULL;
     this.late ||= this.inRing.length <= this.help.left;
     if (this.late && this.behind < 0) { const t = this.rest.map((_, p) => this.total(p)), least = Math.min(...t); if (t.some(v => v > least)) this.behind = t.indexOf(least); }
     if (!this.inRing.length) { this.phase = 'end'; kind = 'end'; }
-    else if (kind !== 'again') { this.who = (who + 1) % this.players; this.haul[this.who].clear(); }
-    return { kind, who, taken: taken.length, stolen, returned, bare: touched && !stolen, safe, sunk: fallen.some(p => p !== who), sent, ready, broke, next: this.who };
+    else if (kind !== 'again') { this.who = (who + 1) % this.players; this.haul = 0; }
+    return { kind, who, taken: taken.length, stolen, returned, bare: touched && !stolen, sunk: fallen.some(p => p !== who), sent, ready, broke, next: this.who };
   }
   private spread(list: Marble[]) {
     const fixed: Target[] = [...this.inRing.filter(m => !list.includes(m)), ...this.rest.flatMap(r => r ? [{ ...r, radius: SHOOTER_RADIUS }] : [])];

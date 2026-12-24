@@ -144,7 +144,7 @@ async function run() {
     if (o.kind === 'order') return message(o.taken ? `Tirou ${o.taken}!` : 'Não tirou nenhuma', 1500);
     took += o.taken; robbed += o.stolen;
     if (o.kind === 'inside') return message([(o.stolen ? `Levou ${o.stolen}, mas parou dentro` : 'Parou dentro') + (o.returned ? `: devolve ${o.returned}` : ''), push].filter(Boolean).join('  '), 1900);
-    if (o.kind === 'pass') return message(push || (o.bare ? o.safe ? 'Não leva: ele ganhou essas em outra rodada' : 'O rival não tinha nada para levar' : 'Não tirou nenhuma'), 1500);
+    if (o.kind === 'pass') return message(push || (o.bare ? 'O rival não tinha nada para levar' : 'Não tirou nenhuma'), 1500);
     message([o.taken && `+${o.taken}`, o.stolen && `Levou ${o.stolen} do rival!`, push].filter(Boolean).join('  ') + (o.ready ? '  Mão Firme pronta!' : o.kind === 'again' ? '  Joga de novo' : ''), 1600);
   }
   function advance(o: Outcome) {

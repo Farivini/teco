@@ -37,32 +37,30 @@ test('parou dentro: devolve tudo da partida e volta para a linha', () => {
   const m = staged([{ x: ring.x + 14, z: ring.z - 8 }], 4), had = m.total(0); m.rest[0] = { x: ring.x - 6, z: ring.z + 40 }; const o = shoot(m, 0, .08);
   assert.equal(o.kind, 'inside'); assert.equal(o.returned, 4); assert.equal(m.total(0), had - 4); assert.equal(m.rest[0], null); assert.equal(m.who, 1); assert.equal(m.inRing.length, 5);
 });
-test('acertou a jogadeira do outro: leva o que ele tirou naquela rodada', () => {
-  const m = staged([{ x: ring.x, z: ring.z - 20 }]); m.who = 1; const own = m.marbles.filter(b => b.place === 'bag').slice(0, 2); own.forEach(b => { b.holder = 1; b.won = true; });
-  (m as unknown as { haul: Set<number>[] }).haul[1] = new Set(own.map(b => b.id)); m.who = 0; m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 };
-  const before = m.total(0), o = shoot(m, 0, .3); console.log(o); assert.equal(o.stolen, 2); assert.equal(m.total(0), before + 2); assert.equal(o.kind, 'again');
+/** Dá ao jogador 1 burquinhas ganhas nesta partida. */
+const gains = (m: Match, n: number) => { const own = m.marbles.filter(b => b.place === 'bag').slice(0, n); own.forEach(b => { b.holder = 1; b.won = true; }); return own; };
+test('acertou a jogadeira do outro: leva tudo o que ele ganhou na partida, de qualquer rodada, e joga de novo', () => {
+  const m = staged([{ x: ring.x, z: ring.z - 20 }]); gains(m, 2); m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 };
+  const before = m.total(0), his = m.total(1), o = shoot(m, 0, .3); assert.deepEqual([o.stolen, o.bare, o.kind, m.who], [2, false, 'again', 0]); assert.deepEqual([m.total(0), m.total(1)], [before + 2, his - 2]); // o que ele guardou no saquinho sem apostar fica com ele
 });
-test('acertou a jogadeira de quem não tirou nada na rodada: não vale, passa a vez', () => {
-  const m = staged([{ x: ring.x, z: ring.z - 20 }]); const old = m.marbles.find(b => b.place === 'bag')!; old.holder = 1; old.won = true; // ganha numa rodada anterior
-  m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 }; const before = m.total(0), o = shoot(m, 0, .3);
+test('acertou a jogadeira de quem não ganhou nada: não vale, passa a vez', () => {
+  const m = staged([{ x: ring.x, z: ring.z - 20 }]); m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 }; const before = m.total(0), o = shoot(m, 0, .3);
   assert.deepEqual([o.stolen, o.bare, o.kind, m.total(0), m.who], [0, true, 'pass', before, 1]);
 });
-test('roubo vai e volta enquanto for da última vez do rival; depois disso não volta, e o resultado conta quantas ficaram', () => {
+test('roubo vai e volta a qualquer momento, mesmo depois de quem levou jogar de novo sem tirar nada', () => {
   // tecos de verdade, num corredor longe do círculo; os dois jogam sempre um contra o outro ou para o lado vazio
-  const m = staged([{ x: ring.x, z: ring.z - 20 }]), own = m.marbles.find(b => b.place === 'bag')!; own.holder = 1; own.won = true; (m as unknown as { haul: Set<number>[] }).haul[1] = new Set([own.id]);
-  m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 };
-  const hit = () => { const o = shoot(m, facing(m, m.rest[1 - m.who]!), .3); return [o.who, o.kind, o.stolen, o.bare, o.safe, own.holder]; }, miss = () => { const o = shoot(m, facing(m, m.rest[1 - m.who]!) + Math.PI / 2, .05); assert.deepEqual([o.kind, o.stolen, o.bare, o.safe], ['pass', 0, false, 0]); };
-  for (const who of [0, 1, 0, 1]) { assert.deepEqual(hit(), [who, 'again', 1, false, 0, who]); miss(); } // um rouba e erra, o outro bate e leva de volta
-  miss(); assert.equal(m.who, 1); miss(); // o jogador 1, dono dela agora, jogou de novo sem tirar nada: a burquinha já não é da última vez dele
-  assert.deepEqual(hit(), [0, 'pass', 0, true, 1, 1]); assert.equal(m.who, 1);
+  const m = staged([{ x: ring.x, z: ring.z - 20 }]), [own] = gains(m, 1); m.rest[0] = { x: 70, z: -60 }; m.rest[1] = { x: 70, z: -85 };
+  const hit = () => { const o = shoot(m, facing(m, m.rest[1 - m.who]!), .3); return [o.who, o.kind, o.stolen, o.bare, own.holder]; }, miss = () => { const o = shoot(m, facing(m, m.rest[1 - m.who]!) + Math.PI / 2, .05); assert.deepEqual([o.kind, o.stolen, o.bare], ['pass', 0, false]); };
+  for (const who of [0, 1, 0, 1]) { assert.deepEqual(hit(), [who, 'again', 1, false, who]); miss(); } // um leva e erra, o outro bate e leva de volta
+  miss(); assert.equal(m.who, 1); miss(); // o jogador 1, dono dela agora, jogou de novo sem tirar nada: continua podendo perder
+  assert.deepEqual(hit(), [0, 'again', 1, false, 0]); assert.equal(m.who, 0); assert.deepEqual(hit(), [0, 'pass', 0, true, 0]); // segunda batida na mesma vez: já não há nada a levar
 });
-test('empurrou o rival para dentro: ele devolve o que ganhou e volta para a linha; o roubo da rodada fica com quem acertou', () => {
+test('bateu no rival e o empurrou para dentro: leva as ganhas dele, e ele volta para a linha', () => {
   let seen = 0;
   for (let power = .1; power < .5; power += .02) {
-    const m = staged([{ x: ring.x + 20, z: ring.z - 16 }]), own = m.marbles.filter(b => b.place === 'bag').slice(0, 3); own.forEach(b => { b.holder = 1; b.won = true; });
-    (m as unknown as { haul: Set<number>[] }).haul[1] = new Set([own[0].id]); m.rest[1] = { x: ring.x, z: ring.z + ring.radius + 4 }; m.rest[0] = { x: ring.x, z: ring.z + ring.radius + 24 };
+    const m = staged([{ x: ring.x + 20, z: ring.z - 16 }]); gains(m, 3); m.rest[1] = { x: ring.x, z: ring.z + ring.radius + 4 }; m.rest[0] = { x: ring.x, z: ring.z + ring.radius + 24 };
     const mine = m.total(0), his = m.total(1), o = shoot(m, 0, power); if (!o.sunk || o.kind === 'inside' || o.taken) continue; seen++;
-    assert.deepEqual([o.stolen, o.sent, o.returned, o.kind], [1, 2, 0, 'again']); assert.deepEqual([m.total(0), m.total(1), m.inRing.length], [mine + 1, his - 3, 3]); assert.equal(m.rest[1], null); assert.ok(m.rest[0]);
+    assert.deepEqual([o.stolen, o.sent, o.returned, o.kind], [3, 0, 0, 'again']); assert.deepEqual([m.total(0), m.total(1), m.inRing.length], [mine + 3, his - 3, 1]); assert.equal(m.rest[1], null); assert.ok(m.rest[0]);
   }
   assert.ok(seen, 'nenhuma força empurrou para dentro');
 });

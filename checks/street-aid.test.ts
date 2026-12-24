@@ -7,7 +7,7 @@ import { dice, SHOOTER_RADIUS } from '../src/street/round.ts';
 
 await RAPIER.init();
 const DEG = Math.PI / 180, always = { ...AID, on: true, chance: 1 }, off = { ...AID, on: false };
-type Inside = { behind: number; late: boolean; haul: Set<number>[] };
+type Inside = { behind: number; late: boolean };
 const inner = (m: Match) => m as unknown as Inside, end = (m: Match) => { while (m.round!.running) m.round!.step(); return m.settle(); };
 const facing = (m: Match, t: { x: number; z: number }) => { const s = m.spot(); return Math.atan2(t.x - s.x, s.z - t.z); };
 /** Fim de partida montado: ganhas de cada um, três no círculo perto da borda (ou o que restar), vez do jogador 0, que estava atrás. */
@@ -35,7 +35,7 @@ test('chance a mais: desvio pequeno, que muda erro em acerto; errou feio continu
 });
 test('chance a mais: não ajuda a tirar a última de quem perderia com isso; contra a jogadeira do rival, ajuda', () => {
   const m = staged([0, 5]); assert.equal(m.inRing.length, 1); assert.ok(tries(m).every(v => !v));
-  m.rest[1] = { x: ring.x + 50, z: ring.z + 60 }; inner(m).haul[1] = new Set([m.marbles.find(b => b.holder === 1 && b.won)!.id]);
+  m.rest[1] = { x: ring.x + 50, z: ring.z + 60 };
   const rival = facing(m, m.rest[1]!), at = (e: number) => m.aid(rival + e * DEG, .4); assert.ok([-3, -2.7, -2.4, 2.4, 2.7, 3].some(e => at(e))); assert.ok([-6, -4, 4, 6].every(e => !at(e)));
 });
 test('chance a mais: nem sempre, e o sorteio depende só da semente e do número do teco', () => {

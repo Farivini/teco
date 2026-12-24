@@ -108,7 +108,7 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 - "Revolve tudo": entendido como *devolve tudo* o que matou na partida quando a jogadeira para dentro.
 - "Errou, não começou nada": entendido como passa a vez, sem ganhar nem perder.
 - Acaba quando o círculo esvazia. Conta tudo o que cada um tem, inclusive as que não foram para o círculo.
-- Acertou a jogadeira do outro: fica com tudo o que ele tirou naquela rodada.
+- Acertou a jogadeira do outro: fica com tudo o que ele tirou naquela rodada. **(substituída em 24/12: leva tudo o que ele ganhou na partida)**
 
 **Feito** (`/rua.html`, ainda no modo de cinco tecos):
 - `round.ts`: cada burquinha tem raio próprio e massa proporcional ao volume. `deal(seed, n, ring)` sorteia tamanhos e posições: pequena 1,1 cm (30%), igual à jogadeira 1,5 (55%), maiorzona 2,25 (15%). `?seed=N` repete um sorteio; "Jogar de novo" sorteia outro.
@@ -206,8 +206,8 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 ### 2026-12-23 — Claude — etapa 5, ajustes de regras e distância
 **Decidido por Vinicius:**
 1. A linha "ficava longe" do círculo (sem medida; 1,5 m é escolha de Claude, a confirmar no aparelho).
-2. Acertar a jogadeira do rival só vale se ele tirou bolinha do círculo. Continua sendo o que ele tirou na rodada; sem nada a levar, a vez passa, com aviso na tela.
-3. Rival empurrado para dentro do círculo devolve o que ganhou na partida e volta para a linha. O roubo é contado antes: quem acertou fica com o que ele tirou na rodada, e o resto volta ao círculo. A barra de Mão Firme dele não muda.
+2. Acertar a jogadeira do rival só vale se ele tirou bolinha do círculo. Continua sendo o que ele tirou na rodada; sem nada a levar, a vez passa, com aviso na tela. **(substituída em 24/12: leva tudo o que ele ganhou na partida)**
+3. Rival empurrado para dentro do círculo devolve o que ganhou na partida e volta para a linha. O roubo é contado antes: quem acertou fica com o que ele tirou na rodada, e o resto volta ao círculo. A barra de Mão Firme dele não muda. **(desde 24/12, quem bate e empurra fica com todas as ganhas)**
 4. Tirar duas ou mais na mesma vez zera a Mão Firme do rival: mantido.
 
 Estas respostas substituem as interpretações anotadas nas etapas 3 e 4.
@@ -306,18 +306,23 @@ A etapa 6 está na `main` em `ccc0ef8`: Vinicius testou no celular e autorizou.
 ### 2026-12-24 — Claude — revisão do roubo de burquinhas
 **Relato de Vinicius:** depois de levar as burquinhas do rival, ser acertado por ele não as devolve.
 
-**Resultado:** a regra e a transferência estão certas (2.310 partidas de robôs, nenhuma violação de dono, total ou `haul`). Batida na vez seguinte devolve. Se quem roubou já jogou de novo sem tirar nada, não devolve: é a regra "só o que tirou naquela rodada", e é a causa mais provável do relato.
+**Resultado:** a regra e a transferência estão certas (2.310 partidas de robôs, nenhuma violação de dono, total ou `haul`). Batida na vez seguinte devolvia. Se quem roubou já tinha jogado de novo sem tirar nada, não devolvia: era a regra "só o que tirou naquela rodada", e é a causa mais provável do relato.
 
-**Defeito corrigido, só nos textos** (`main.ts`): o cartão dizia "não tirou nenhuma" depois de um roubo seguido de erro; a batida sem efeito dizia que o rival não tinha nada, com o placar mostrando ganhos; roubar e parar dentro escondia o roubo. `Outcome.safe` conta as ganhas de rodadas anteriores que continuam com o rival atingido.
+**Defeito corrigido, só nos textos** (`main.ts`): o cartão dizia "não tirou nenhuma" depois de um roubo seguido de erro; a batida sem efeito dizia que o rival não tinha nada, com o placar mostrando ganhos; roubar e parar dentro escondia o roubo.
 
-**A decidir com Vinicius** (robô que conhece a regra, aposta 3, 300 partidas cada; bom contra fraco é a fatia de vitórias do bom):
+**Decidido por Vinicius em 24/12: opção C.** Acertar a jogadeira do rival leva **tudo** o que ele ganhou na partida, em qualquer momento, e quem acertou continua jogando. Se ele não ganhou nada, passa a vez. Isto **substitui** a regra "só o que ele tirou naquela rodada", citada nas etapas anteriores. O que ficou no saquinho sem apostar não é levado. Quem bate no rival e o empurra para dentro fica com as ganhas dele; a devolução ao círculo só acontece quando é outra burquinha que o empurra. Os textos "ganhou essas em outra rodada" e o campo `Outcome.safe` saíram.
+
+Comparação que levou à escolha (robô que conhece a regra, aposta 3, 300 partidas cada; bom contra fraco é a fatia de vitórias do bom):
 
 | Regra | Tecos por partida | Virada | Bom contra fraco |
 |---|---|---|---|
-| Atual | 25,8 | 38% | 76% |
+| A: só a da rodada (antiga) | 25,8 | 38% | 76% |
 | B: a roubada de você pode voltar a qualquer momento; a do círculo, só na rodada | 27,6 | 42% | 73% |
 | C: leva tudo o que o rival ganhou | 32,1 | 47% | 67% |
 
-Recomendada: B. Não mudar sem a resposta dele.
-
 **Visto e não alterado:** 11% dos tecos mirados na jogadeira rival passam por cima sem encostar, mais com força alta e de perto; burquinha empurrada que toca na jogadeira não conta e não dá aviso.
+
+### 2026-12-24 — Claude — jogar com os amigos, em estudo
+**Pedido de Vinicius:** cada um na sua casa, sala com link, 5 burquinhas mais a jogadeira para cada um; quem não está na vez só assiste às bolinhas, com nome em cima de cada uma; escolher a jogadeira; cada bolinha com perfil e nota geral, no estilo das cartinhas do FIFA; chat de voz. O pedido abre a restrição de "sem backend", só para isto e depois de ele escolher o caminho; nada foi contratado nem criado.
+
+Quatro agentes estudam em paralelo e só propõem: sala e sincronização; voz; tela de quem assiste e regras para 3 a 6; jogadeiras e cartinhas.

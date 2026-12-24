@@ -87,15 +87,15 @@ test('rua: girar não atira, dá para reduzir e desistir, seta vira para o rival
 test('rua: rival empurrado para dentro do círculo fica sabendo e joga da linha', async ({ browser }) => {
   test.setTimeout(150_000);
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), s = state(page);
-  // O rival tem duas ganhas em rodadas anteriores e está ao alcance de um empurrão; nada a roubar, então a vez passa.
+  // O rival tem duas ganhas e está ao alcance de um empurrão: quem bate leva as duas e joga de novo; o segundo teco vai para o lado vazio.
   await page.evaluate(() => {
     const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco, { ring } = match; match.phase = 'play'; match.inRing.slice(1).forEach((m: any) => { m.place = 'bag'; m.holder = 0; }); Object.assign(match.inRing[0], { x: ring.x + 24, z: ring.z - 12 });
     match.marbles.filter((m: any) => m.place === 'bag').slice(0, 2).forEach((m: any) => { m.holder = 1; m.won = true; });
     match.rest[1] = { x: ring.x, z: ring.z + ring.radius + 4 }; match.rest[0] = { x: ring.x, z: ring.z + ring.radius + 24 }; turn();
-    const fire = match.fire.bind(match); match.fire = () => fire(0, .16); // o gesto tem teste próprio; aqui a força é exata
+    const fire = match.fire.bind(match); let n = 0; match.fire = () => n++ ? fire(Math.PI / 2, .05) : fire(0, .16); // o gesto tem teste próprio; aqui a força é exata
   });
-  await flick(page, .15); await expect(page.locator('#pass')).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator('#why')).toContainText('empurrou sua jogadeira para dentro: você devolveu 2'); await expect(page.locator('#why')).toContainText('trás da linha'); await expect(s).toHaveAttribute('data-ring', '3');
+  await flick(page, .15); await expect(page.locator('#message')).toHaveText('Levou 2 do rival!  Rival para dentro  Joga de novo', { timeout: 60_000 }); await expect(s).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 });
+  await flick(page, .15); await expect(page.locator('#pass')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#why')).toContainText('levou 2 de você antes de errar. Ele empurrou sua jogadeira para dentro.'); await expect(page.locator('#why')).toContainText('trás da linha'); await expect(s).toHaveAttribute('data-ring', '1');
   expect(errors).toEqual([]); await page.close();
 });
 for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }]) {
@@ -123,17 +123,17 @@ test('rua: escolher a pegada, trocar o lado da curva e atirar com ela', async ({
   for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowUp'); await page.keyboard.press('Space'); await expect(s).toHaveAttribute('data-shots', '1', { timeout: 25_000 });
   expect(await page.evaluate(() => (window as unknown as { teco: { match: any } }).teco.match.log[0].grip)).toBe('esquerda'); expect(errors).toEqual([]); await page.close();
 });
-test('rua: roubou e depois errou: o cartão conta ao outro o que ele perdeu; ganhas de outra rodada não voltam, com aviso', async ({ browser }) => {
+test('rua: roubou e depois errou: o cartão conta ao outro o que ele perdeu; rival sem ganhas não rende nada, com aviso', async ({ browser }) => {
   test.setTimeout(150_000);
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), s = state(page);
   // A jogadeira rival fica entre a mão e o círculo, que é para onde a mira começa apontada.
-  const setup = (fresh: boolean) => page.evaluate(fresh => {
-    const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco, { ring } = match, own = match.marbles.find((m: any) => m.place === 'bag'); match.phase = 'play'; match.who = 0; Object.assign(own, { holder: 1, won: true }); match.haul[1] = new Set(fresh ? [own.id] : []);
+  const setup = (rich: boolean) => page.evaluate(rich => {
+    const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco, { ring } = match, own = match.marbles.find((m: any) => m.place === 'bag'); match.phase = 'play'; match.who = 0; match.marbles.forEach((m: any) => { m.won = false; }); Object.assign(own, { holder: 1, won: rich });
     match.rest[0] = { x: ring.x, z: ring.z + 160 }; match.rest[1] = { x: ring.x, z: ring.z + 130 }; turn();
-  }, fresh);
+  }, rich);
   const shoot = async (ups: number, lefts = 0) => { await expect(s).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 }); for (let i = 0; i < lefts; i++) await page.keyboard.press('ArrowLeft'); for (let i = 0; i < ups; i++) await page.keyboard.press('ArrowUp'); await page.keyboard.press(' '); };
   await setup(true); await shoot(5); await expect(page.locator('#message')).toContainText('Levou 1 do rival!', { timeout: 60_000 }); await shoot(2, 50);
   await expect(page.locator('#pass')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#why')).toContainText('Jogador 1 levou 1 de você antes de errar.'); await page.locator('#go').tap(); await expect(s).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 });
-  await setup(false); await shoot(5); await expect(page.locator('#message')).toHaveText('Não leva: ele ganhou essas em outra rodada', { timeout: 60_000 });
+  await setup(false); await shoot(5); await expect(page.locator('#message')).toHaveText('O rival não tinha nada para levar', { timeout: 60_000 });
   await expect(page.locator('#why')).toContainText('Jogador 1 não tirou nenhuma.', { timeout: 60_000 }); expect(errors).toEqual([]); await page.close();
 });
