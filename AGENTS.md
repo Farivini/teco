@@ -346,21 +346,21 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 
 **Relógio** (`main.ts`): conta só com a partida em andamento; para no menu, no tira-início e com o jogo minimizado. No zero, o teco da vez é o último, e o que ficou no círculo não conta para ninguém (`Match.close`). `?tempo=segundos` serve para testar.
 
-**Começo do jogo e fluidez** (na branch, ainda não na `main`; precisa do teste dele no celular):
+**Começo do jogo e fluidez** (testado por ele no celular e levado à `main` em 25/12):
 - A física sai do JavaScript para um arquivo `.wasm` próprio no build (`vite.config.ts`), e as três mãos são esculpidas num Web Worker (`sculptor.ts`, `boot.ts`), que descansa enquanto a bolinha rola. O menu não espera pelas mãos; o botão `#go` nasce desabilitado e só libera com física e mão prontas. **Nenhuma tela nova pode começar partida com `#go` desabilitado.** Com `?debug`, tudo chega antes do menu.
 - Medido sem desenho, mediana de 3: menu de 7,5 para 2,0 s (CPU normal, 4G) e de 16,9 para 6,3 s (CPU 4x mais lenta); maior travada de 8,0 para 1,2 s. Com 6x, o botão Jogar piorou, de 22,6 para 30,8 s. Baixa 1,26 MB em vez de 1,56.
 - Perder o contexto WebGL não apaga mais a partida; internet que falha mostra "Tentar de novo"; a resolução automática agora vale para os aparelhos mais lentos.
 - **Propostas a decidir:** mãos prontas no build (uns 0,8 MB a mais para a primeira, sem espera no Jogar); objetivo do jogo em uma frase no menu e o resto em "Ver regras"; primeira jogada com menos coisa na tela.
 - Relatório, medições e capturas em `scratchpad/inicio/` da sessão.
 
-**Doze técnicas de imagem** (na branch, desligadas; Vinicius escolhe): oito já existiam no jogo (ruído, normal, rugosidade, oclusão, sombra suave, luz sob a pele, fresnel e reflexo no vidro). Chaves em `fx-keys.ts` e `fx.ts`, ligadas pelo endereço: `?fx=sol,caustica,poeira,nevoa` ou `?fx=tudo`. Sem `fx`, a imagem é a de antes.
+**Doze técnicas de imagem** (ligadas em 25/12, todas, com o ok de Vinicius): oito já existiam no jogo (ruído, normal, rugosidade, oclusão, sombra suave, luz sob a pele, fresnel e reflexo no vidro). Chaves em `fx-keys.ts` e `fx.ts`, ligadas por padrão. Para comparar: `?fx=nada`, ou só algumas, `?fx=sol,caustica,poeira,nevoa`.
 - `sol`: luz dourada, manchas mais nítidas e Khronos Neutral no lugar do ACES. `caustica`: a luz que atravessa o vidro pinta o chão. `poeira`: terra levantada no teco. `nevoa`: poeira dourada ao longe.
 - Fora, com motivo: bloom de tela cheia, SSAO, poça com reflexo e neblina volumétrica (peso no celular ou não combinam com a cena).
-- Custo só comparado sem placa de vídeo (até uns 9% com tudo, dentro do ruído); falta celular real. Para chegar mais perto da imagem-alvo faltam cascalho solto e detalhe na mão, não efeito.
+- Custo só comparado sem placa de vídeo (até uns 9% com tudo, dentro do ruído); Vinicius testou no celular e não reclamou de travada. Para chegar mais perto da imagem-alvo faltam cascalho solto e detalhe na mão, não efeito.
 
-**Nick e cartinha no início** (na branch, ainda não na `main`): aposta → nick e jogadeira do Jogador 1 → do Jogador 2 → partida. O nick é opcional, até 12 letras, e fica lembrado no aparelho (`teco.jogadores` no localStorage). "Repetir a última" vai direto; a revanche não pergunta de novo.
+**Nick e cartinha no início** (testado por ele no celular e levado à `main` em 25/12; gostou dos nomes e sentiu o peso da Acinho): aposta → nick e jogadeira do Jogador 1 → do Jogador 2 → partida. O nick é opcional, até 12 letras, e fica lembrado no aparelho (`teco.jogadores` no localStorage). "Repetir a última" vai direto; a revanche não pergunta de novo.
 - Arquivos: `shooters.ts` (sete jogadeiras, todas nota 80, e o que cada atributo faz na física), `cards.ts` (tela de uma pessoa só, pronta para o online), `duo.ts` (dois no mesmo celular), `profile.ts`, `art.ts`, `frame.ts`, `cards.css`.
 - `Match` recebe `kit`, a jogadeira de cada um: **para refazer uma partida é preciso semente + aposta + `kit` + `log`.**
 - Os dois podem escolher a mesma; a do segundo sai na cor reserva e com aro claro no placar.
-- Supremas Boitatá, Boca da Noite e Trovoada: trancadas, com fogo azul, nota "??" e "Em breve". Não entram em partida nem mexendo no que está guardado. **A decidir:** como se liberam (sugestão: jogando, sem dinheiro nem sorteio) e se serão mais fortes (sugestão: não).
+- Supremas Boitatá, Boca da Noite e Trovoada: trancadas, com fogo azul, nota "??" e "Em breve". Não entram em partida nem mexendo no que está guardado. **Decidido:** liberam ganhando partidas, sem dinheiro nem sorteio, e são só mais bonitas, não mais fortes. Falta fazer; quantas vitórias ainda não foi dito.
 - Fraco: nick comprido corta no placar; em 568x320 o menu rola mais. Falta celular real.

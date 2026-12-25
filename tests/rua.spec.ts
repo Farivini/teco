@@ -151,9 +151,9 @@ test('rua: acabou o tempo, o teco da vez é o último e ganha quem tem mais; o m
   await expect(page.locator('#end')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#total')).toHaveText('Jogador 1 ganhou!'); await expect(page.locator('#summary')).toContainText('Acabou o tempo.');
   await page.locator('#again').tap(); await expect(clock).toHaveText('0:06'); expect(errors).toEqual([]); await page.close();
 });
-test('rua: um teco com todos os efeitos de imagem ligados, sem erro', async ({ browser }) => {
+test('rua: um teco com os efeitos de imagem desligados, sem erro', async ({ browser }) => {
   test.setTimeout(150_000);
-  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug&fx=tudo');
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug&fx=nada');
   await page.locator('[data-stake="3"]').tap(); await pick(page); await page.locator('#go').tap(); await expect(state(page)).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 }); await flick(page, .6);
   await expect(state(page)).toHaveAttribute('data-shots', '1', { timeout: 60_000 }); await expect(page.locator('#pass')).toBeVisible({ timeout: 60_000 }); expect(errors).toEqual([]); await page.close();
 });

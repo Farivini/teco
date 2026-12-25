@@ -5,7 +5,7 @@ import { on } from './fx-keys.ts';
 /** Direção horizontal para onde o sol empurra a sombra, e quanto ela anda por cm de altura. */
 const FLAT = Math.hypot(SUN.x, SUN.z), AWAY = { x: -SUN.x / FLAT, z: -SUN.z / FLAT }, REACH = FLAT / SUN.y;
 
-/** Curva de imagem e cor do sol. Sem a chave `sol`, os valores aprovados em 24/12. */
+/** Curva de imagem e cor do sol. Sem a chave `sol`, os valores de 24/12. */
 export const LOOK = on('sol')
   ? { tone: THREE.CustomToneMapping, exposure: 1.12, sun: '#ffc184', power: 3.9 }
   : { tone: THREE.ACESFilmicToneMapping, exposure: .84, sun: '#ffc894', power: 3.25 } as const;
