@@ -346,4 +346,11 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 
 **Relógio** (`main.ts`): conta só com a partida em andamento; para no menu, no tira-início e com o jogo minimizado. No zero, o teco da vez é o último, e o que ficou no círculo não conta para ninguém (`Match.close`). `?tempo=segundos` serve para testar.
 
-**Em andamento, com agentes:** começo do jogo e fluidez; doze técnicas de imagem que ele listou (ruído procedural, normal, rugosidade, oclusão, sombra suave, luz sob a pele, reflexo plano, cáustica, fresnel, neblina volumétrica, bloom e ACES).
+**Começo do jogo e fluidez** (na branch, ainda não na `main`; precisa do teste dele no celular):
+- A física sai do JavaScript para um arquivo `.wasm` próprio no build (`vite.config.ts`), e as três mãos são esculpidas num Web Worker (`sculptor.ts`, `boot.ts`), que descansa enquanto a bolinha rola. O menu não espera pelas mãos; o botão `#go` nasce desabilitado e só libera com física e mão prontas. **Nenhuma tela nova pode começar partida com `#go` desabilitado.** Com `?debug`, tudo chega antes do menu.
+- Medido sem desenho, mediana de 3: menu de 7,5 para 2,0 s (CPU normal, 4G) e de 16,9 para 6,3 s (CPU 4x mais lenta); maior travada de 8,0 para 1,2 s. Com 6x, o botão Jogar piorou, de 22,6 para 30,8 s. Baixa 1,26 MB em vez de 1,56.
+- Perder o contexto WebGL não apaga mais a partida; internet que falha mostra "Tentar de novo"; a resolução automática agora vale para os aparelhos mais lentos.
+- **Propostas a decidir:** mãos prontas no build (uns 0,8 MB a mais para a primeira, sem espera no Jogar); objetivo do jogo em uma frase no menu e o resto em "Ver regras"; primeira jogada com menos coisa na tela.
+- Relatório, medições e capturas em `scratchpad/inicio/` da sessão.
+
+**Em andamento, com agentes:** cartinhas no início; doze técnicas de imagem que ele listou (ruído procedural, normal, rugosidade, oclusão, sombra suave, luz sob a pele, reflexo plano, cáustica, fresnel, neblina volumétrica, bloom e ACES).

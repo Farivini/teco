@@ -7,7 +7,7 @@ export function wake() {
       noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noise.getChannelData(0); let s = 924; for (let i = 0; i < d.length; i++) { s = (s * 16807) % 2147483647; d[i] = s / 1073741823 - 1; }
       const src = ac.createBufferSource(); src.buffer = noise; src.loop = true; roll = ac.createGain(); roll.gain.value = 0; tone = ac.createBiquadFilter(); tone.type = 'bandpass'; tone.Q.value = .8; src.connect(tone).connect(roll).connect(master); src.start();
     }
-    if (ac.state === 'suspended') void ac.resume().catch(() => {});
+    if (ac.state !== 'running') void ac.resume().catch(() => {});
   } catch { /* sem áudio */ }
 }
 function play(f: number, d: number, g: number, grain = false, end = f) {

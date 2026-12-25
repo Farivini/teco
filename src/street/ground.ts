@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GROUND_TILE, type Baked } from './bake.ts';
+import { GROUND_TILE } from './bake.ts';
 import { ARENA, CELL, CURB, height, LINE, RING, slope, STONE_SCALE, STONES } from './field.ts';
 import { DAPPLE, MAX_MARBLES, patch, shared, SUN } from './light.ts';
 import { LEAVES } from './scenery.ts';
@@ -54,11 +54,11 @@ function contacts() {
   list.forEach(([x, z, along, across, turn], i) => { const s = slope(x, z); q.setFromUnitVectors(y, up.set(-s.x, 1, -s.z).normalize()).multiply(spin.setFromAxisAngle(y, turn)); mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, height(x, z) + .05, z), q, new THREE.Vector3(along, 1, across))); });
   mesh.frustumCulled = false; return mesh;
 }
-export function createGround(b: Baked) {
+export function createGround() {
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9, metalness: 0 });
   patch(material, {
     key: 'ground',
-    uniforms: { tGround: { value: b.ground }, ring: { value: new THREE.Vector3(RING.x, RING.z, RING.radius) } },
+    uniforms: { ring: { value: new THREE.Vector3(RING.x, RING.z, RING.radius) } },
     head: `uniform sampler2D tGround;uniform vec3 ring;${MARBLES}${CURB_LIGHT}
       vec2 gGrad;float gLit;float gChalk;
       /** O mesmo ladrilho em dois deslocamentos sorteados por região: o desenho não se repete. Cada um só pula quando seu peso é zero. */

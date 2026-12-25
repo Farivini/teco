@@ -587,7 +587,27 @@ function* follow(guide: THREE.BufferGeometry, fine: THREE.BufferGeometry, active
   return (v: number, from: ArrayLike<number>, wide: number, out: Float32Array) => { for (const [j, f] of links.get(v)!) for (let c = 0; c < wide; c++) out[v * wide + c] += from[j * wide + c] * f; };
 }
 
+/** Uma mão esculpida, só com números: pode ser feita em outra linha de execução (`sculptor.ts`) e entregue pronta. */
+export type Carved = { geometry: THREE.BufferGeometry; rough: THREE.BufferGeometry; nails: { geometry: THREE.BufferGeometry }[] };
+// pregas de 1 a 1,5 mm precisam de malha mais fina que a pedida até aqui
+const carve = (model: Model, step: number): Work<Carved> => sculpt(model, step * .86);
+type Packed = { index: THREE.TypedArray; attributes: [string, THREE.TypedArray, number][]; morphs: [string, THREE.TypedArray[]][] };
+const pack = (g: THREE.BufferGeometry): Packed => ({ index: g.index!.array, attributes: Object.entries(g.attributes).map(([name, a]) => [name, a.array, a.itemSize]), morphs: Object.entries(g.morphAttributes).map(([name, list]) => [name, list!.map(a => a.array)]) });
+function unpack({ index, attributes, morphs }: Packed) {
+  const g = new THREE.BufferGeometry(); g.setIndex(new THREE.BufferAttribute(index, 1)); for (const [name, array, size] of attributes) g.setAttribute(name, new THREE.BufferAttribute(array, size));
+  for (const [name, list] of morphs) { g.morphAttributes[name as 'position' | 'normal'] = list.map(a => new THREE.BufferAttribute(a, 3)); g.morphTargetsRelative = true; } return g;
+}
+export type Parcel = ReturnType<typeof parcel>;
+/** Embala os números de uma mão, sem copiar nada na entrega: `loads` diz o que transferir. */
+export const carving = (grip: Grip, step: number) => carve(modelOf(grip), step);
+export function parcel(grip: Grip, { geometry, rough, nails }: Carved) {
+  const parts = [geometry, rough, ...nails.map(n => n.geometry)].map(pack);
+  const loads = [...new Set(parts.flatMap(p => [p.index, ...p.attributes.map(a => a[1]), ...p.morphs.flatMap(m => m[1])].map(a => a.buffer as ArrayBuffer)))]; return { grip, parts, loads };
+}
+
 type Built = { group: THREE.Group; model: Model; bones: THREE.Bone[]; skin: THREE.SkinnedMesh; caster: THREE.SkinnedMesh; nails: THREE.SkinnedMesh[] };
+/** Esfera em volta da malha em repouso. Só serve para ordenar o desenho; sem ela o Three.js deforma os 60 mil vértices em JavaScript na primeira vez que a pegada aparece. */
+const around = (g: THREE.BufferGeometry) => new THREE.Box3().setFromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute).getBoundingSphere(new THREE.Sphere());
 const STEP = new THREE.Vector3(), TURN = new THREE.Quaternion();
 /** Giro da mão de pé: a inclinação para baixo e um pouco do antebraço vindo mais de trás. */
 const LEVEL = new THREE.Quaternion(), STANDING = new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(24), rad(8), 0, 'YXZ'));
@@ -609,17 +629,18 @@ export class StreetHand {
   private readonly material: THREE.Material;
   private readonly nail: THREE.Material;
   private readonly step: number;
-  constructor(material: THREE.Material, nail: THREE.Material, step = .14) {
-    this.material = material; this.nail = nail; this.step = step * .86; // pregas de 1 a 1,5 mm precisam de malha mais fina que a pedida até aqui
+  /** `now` falso deixa a mão vazia: a primeira pegada chega depois, por `adopt` ou `prepare`. */
+  constructor(material: THREE.Material, nail: THREE.Material, step = .14, now = true) {
+    this.material = material; this.nail = nail; this.step = step;
     const compile = material.onBeforeCompile; // a dobra muda de lugar com o polegar: oclusão e sulco acompanham
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer); shader.uniforms.flexed = this.flex;
       shader.vertexShader = 'attribute vec4 flex;uniform vec2 flexed;\n' + shader.vertexShader.replace('vAO=skinAO;vGroove=groove;', 'vAO=clamp(skinAO+dot(flex.xz,flexed),0.,1.);vGroove=clamp(groove+dot(flex.yw,flexed),0.,1.);');
     };
-    this.prepare('reto', Infinity); this.pose(0, 0);
+    if (now) { this.prepare('reto', Infinity); this.pose(0, 0); }
   }
   /** Pegada à mostra. */
-  get grip() { return this.shown!; }
+  get grip() { return this.shown!; } // indefinida até a primeira chegar
   set grip(grip: Grip) { this.hold(grip); }
   /** Pede uma pegada. A troca acontece no próximo `pose(0, 0)` com ela pronta; até lá continua a anterior. */
   hold(grip: Grip) { this.wanted = grip; }
@@ -631,8 +652,17 @@ export class StreetHand {
     do { const next = work.next(); if (next.done) { this.built[grip] = next.value; delete this.works[grip]; return true; } } while (performance.now() < end);
     return false;
   }
-  private *build(grip: Grip): Work<Built> {
-    const model = modelOf(grip), { geometry, rough, nails: plates } = yield* sculpt(model, this.step);
+  /** Recebe uma pegada esculpida fora daqui. */
+  adopt({ grip, parts }: Pick<Parcel, 'grip' | 'parts'>) { const [geometry, rough, ...nails] = parts.map(unpack); this.built[grip] ??= this.assemble(modelOf(grip), { geometry, rough, nails: nails.map(geometry => ({ geometry })) }); delete this.works[grip]; }
+  /** Põe uma pegada em cena por um instante, mesmo com a mão escondida, para `draw` mandar tudo dela para a placa de vídeo. */
+  rehearse(grip: Grip, draw: () => void) { const { group } = this.built[grip]!, { visible } = this.root; this.root.visible = true; this.root.add(group); draw(); if (grip !== this.shown) this.root.remove(group); this.root.visible = visible; }
+  /** Malhas de mentira, com os mesmos ingredientes das de verdade: servem para compilar pele e unhas antes de a mão existir. */
+  sketch() {
+    const group = new THREE.Group(), of = (material: THREE.Material, morphs: ('position' | 'normal')[]) => { const g = new THREE.BufferGeometry(), a = new THREE.BufferAttribute(new Float32Array(9), 3); for (const n of ['position', 'normal']) g.setAttribute(n, a); for (const n of morphs) { g.morphAttributes[n] = [a, a]; g.morphTargetsRelative = true; } group.add(Object.assign(new THREE.SkinnedMesh(g, material), { receiveShadow: true })); };
+    of(this.material, ['position', 'normal']); of(this.unseen, ['position', 'normal']); of(this.nail, ['position']); of(this.nail, []); return group;
+  }
+  private *build(grip: Grip): Work<Built> { const model = modelOf(grip); return this.assemble(model, yield* carve(model, this.step)); }
+  private assemble(model: Model, { geometry, rough, nails: plates }: Carved): Built {
     const group = new THREE.Group(), bones = model.bones.map(() => new THREE.Bone()); model.bones.forEach((b, i) => { if (i) bones[b.parent].add(bones[i]); });
     bend(model, bones, 0, 0);
     const skin = new THREE.SkinnedMesh(geometry, this.material); skin.add(bones[0]); skin.updateMatrixWorld(true); skin.bind(new THREE.Skeleton(bones));
@@ -640,7 +670,7 @@ export class StreetHand {
     const caster = new THREE.SkinnedMesh(rough, this.unseen); caster.bind(skin.skeleton, skin.bindMatrix); caster.castShadow = true;
     const nails = plates.map(n => { const mesh = new THREE.SkinnedMesh(n.geometry, this.nail); mesh.bind(skin.skeleton, skin.bindMatrix); return mesh; });
     for (const mesh of [skin, ...nails]) mesh.receiveShadow = true;
-    for (const mesh of [skin, caster, ...nails]) { mesh.frustumCulled = false; group.add(mesh); }
+    for (const mesh of [skin, caster, ...nails]) { mesh.frustumCulled = false; mesh.boundingSphere = around(mesh.geometry); group.add(mesh); }
     return { group, model, bones, skin, caster, nails };
   }
   private show(grip: Grip) {
@@ -659,7 +689,8 @@ export class StreetHand {
    */
   pose(charge: number, release: number) {
     if (!charge && !release && this.wanted !== this.shown && this.built[this.wanted]) this.show(this.wanted);
-    const armed = charge * (1 - release), b = this.built[this.shown!]!; // se vierem juntos, o estalo desfaz a carga
+    if (!this.shown) return; // a primeira ainda está sendo esculpida
+    const armed = charge * (1 - release), b = this.built[this.shown]!; // se vierem juntos, o estalo desfaz a carga
     bend(b.model, b.bones, armed, release); this.flex.value.set(armed, release);
     for (const { morphTargetInfluences: m } of [b.skin, b.caster, this.thumbNail]) { m![0] = armed; m![1] = release; }
   }

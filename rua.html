@@ -7,6 +7,12 @@
   <title>Teco — rua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23218c7c'/%3E%3Cpath d='M6 20Q14 6 26 13' stroke='%23fff0c9' stroke-width='5' fill='none'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/src/street/style.css">
+  <script>
+    // Antes de o jogo chegar: avisa se a internet falhar ou demorar.
+    function tecoFail(text) { var box = document.getElementById('loading'); box.dataset.result = 'error'; box.querySelector('span').textContent = text; document.getElementById('retry').hidden = false; }
+    addEventListener('error', function (e) { if (/^(SCRIPT|LINK)$/.test(e.target.tagName)) tecoFail('A internet falhou no meio do caminho.'); }, true);
+    setTimeout(function () { var box = document.getElementById('loading'); if (!box.dataset.result && !box.style.getPropertyValue('--done')) box.querySelector('span').textContent = 'A internet está lenta. Ainda baixando…'; }, 10000);
+  </script>
 </head>
 <body>
   <canvas id="view" aria-label="Rua de terra com burquinhas dentro de um círculo de giz. Arraste para virar. Pegue na mão, puxe para trás para dar força e solte para o teco."></canvas>
@@ -29,9 +35,9 @@
     <ul><li>Reto segue em frente. Volta bate e recua. Curva passa por fora.</li><li>De pé, a força decide onde ela cai.</li><li>Tirou do círculo e sua jogadeira saiu: joga de novo.</li><li>Parou dentro, mesmo empurrado: devolve tudo e volta à linha.</li><li>Acertou a jogadeira do outro: leva tudo o que ele ganhou e joga de novo. Se ele não ganhou nada, passa a vez.</li><li>Com força demais a mão treme. Três tecos certeiros dão a Mão Firme: um teco forte sem tremer.</li><li>Acaba quando o círculo esvazia ou aos 10 minutos. Ganha quem tiver mais.</li></ul>
     <button type="button" class="plain" id="help" aria-pressed="false">Ajuda de mira</button>
     <button type="button" class="plain" id="resume" hidden>Continuar partida</button></section>
-  <section class="card" id="pass" hidden><h1 id="who">Jogador 1</h1><p id="why"></p><button type="button" class="main" id="go">Jogar</button></section>
+  <section class="card" id="pass" hidden><h1 id="who">Jogador 1</h1><p id="why"></p><button type="button" class="main" id="go" disabled>Moldando a mão…</button></section>
   <section class="card" id="end" hidden><h1 id="total"></h1><p id="summary"></p><button type="button" class="main" id="again">Revanche</button><button type="button" class="plain" id="change">Mudar aposta</button></section>
-  <div id="loading"><b>TECO</b><span>Montando a rua…</span></div>
+  <div id="loading"><b>TECO</b><div class="bar" aria-hidden="true"><i></i></div><span role="status">Baixando o jogo…</span><button type="button" class="main" id="retry" onclick="location.reload()" hidden>Tentar de novo</button></div>
   <script type="module" src="/src/street/main.ts"></script>
 </body>
 </html>

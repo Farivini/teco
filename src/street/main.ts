@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { bakeAll } from './bake.ts';
+import { done, fail, workshop } from './boot.ts';
 import { environment, shared, SUN, useBaked } from './light.ts';
 import { createGround } from './ground.ts';
 import { createMarble, type Glass } from './marble.ts';
@@ -44,31 +45,33 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), mix = (a: numb
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (t: number) => t * t * (3 - 2 * t);
 
 async function run() {
+  // A física baixa e as mãos são esculpidas em paralelo. O menu não espera por elas; o botão Jogar, sim.
+  const coarse = matchMedia('(pointer:coarse)').matches, grain = coarse ? .18 : .14, shop = workshop(grain), physics = RAPIER.init(); physics.catch(() => {});
   await nextFrame();
-  const coarse = matchMedia('(pointer:coarse)').matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .84;
-  const baked = bakeAll(renderer, coarse ? 1024 : 2048); useBaked(baked);
-  const scene = new THREE.Scene(); scene.environment = environment(renderer); scene.environmentIntensity = .55; scene.fog = new THREE.FogExp2('#e2b98a', .0003 / TOWN);
+  const scene = new THREE.Scene(), bakeLight = () => { useBaked(bakeAll(renderer, coarse ? 1024 : 2048)); scene.environment = environment(renderer); }; bakeLight(); scene.environmentIntensity = .55; scene.fog = new THREE.FogExp2('#e2b98a', .0003 / TOWN);
   const sun = new THREE.DirectionalLight('#ffc894', 3.25), shade = 34; sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -shade, right: shade, top: shade, bottom: -shade, near: 1, far: 220 });
   sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048); sun.shadow.normalBias = .06; sun.shadow.bias = -.0004; sun.shadow.radius = 3; scene.add(sun, sun.target, new THREE.HemisphereLight('#ffe6c8', '#8a5636', .16));
-  await nextFrame();
-  scene.add(createGround(baked), createScenery(coarse));
-  await nextFrame();
+  done('ground'); await nextFrame();
+  scene.add(createGround(), createScenery(coarse));
+  done('street'); await nextFrame();
   const skin = { fillDir: { value: new THREE.Vector3(-.50, .74, .45).normalize() }, armAxis: { value: ARM_AXIS }, wristAt: { value: WRIST_AT }, fillPower: { value: .25 } };
-  const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), coarse ? .18 : .14);
+  const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), grain, false);
   /** Suporte: mão e câmera giram em torno do ponto de contato da burquinha. */
   const rig = new THREE.Group(), wrist = new THREE.Group(); hand.root.position.set(-gripCenter.x, 0, -gripCenter.z); wrist.add(hand.root); rig.add(wrist); scene.add(rig);
   /** Uma malha por jogadeira e depois uma por burquinha, na mesma numeração de `Match.ids`. */
   const balls = [...PLAYERS, ...Array.from({ length: BAG * PLAYERS.length }, (_, i) => LOOKS[(i + 3 * Math.floor(i / BAG)) % LOOKS.length])].map(createMarble); balls.forEach(m => scene.add(m.mesh));
   const dots = Array.from({ length: 4 }, (_, i) => { const m = new THREE.Mesh(new THREE.CircleGeometry(.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3cf', transparent: true, opacity: i ? .96 : .6, toneMapped: false, fog: false, depthWrite: false })); scene.add(m); return m; });
-  await RAPIER.init();
-  // Um teco de ensaio: o navegador compila a física agora, e não quando o jogador solta o primeiro
-  { const m = new Match(1, 3, RING), r = m.fire(0, .6); for (let i = 0; i < 240 && r.running; i++) r.step(); r.free(); prepare(); }
-
   const camera = new THREE.PerspectiveCamera(FOV.landscape, 1, 2, 60000);
+  // A placa de vídeo compila tudo de uma vez, em segundo plano se o aparelho deixar; a pele entra por uma malha de mentira
+  const light = renderer.compileAsync(scene, camera); void renderer.compileAsync(hand.sketch(), camera, scene);
+  // Um teco de ensaio, em fatias: o navegador compila a física agora, e não quando o jogador solta o primeiro
+  const rehearsal = physics.then(async () => { prepare(); await nextFrame(); const m = new Match(1, 3, RING), r = m.fire(0, .6, false, false, 'reto', 0); for (let i = 1; i < 240 && r.running; i++) { r.step(); if (i % 24 === 0) await nextFrame(); } r.free(); prepare(); }); rehearsal.catch(() => {});
+  await light; await nextFrame();
+
   /** aim…flick: na mão; fly: rolando; rest: parou; result: mostra o que aconteceu; pass: passa o celular; return: a mão volta. */
   type Phase = 'menu' | 'pass' | 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'result' | 'return' | 'end';
   let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9), match = new Match(seed, 3, RING), round: Round | undefined, last: Outcome | undefined;
@@ -102,18 +105,21 @@ async function run() {
   function gauge() { $('power').style.transform = `scaleX(${power})`; $('power').parentElement!.setAttribute('aria-valuenow', String(Math.round(power * 100))); }
   /** Texto de ajuda: o gesto nas primeiras jogadas, e como desistir enquanto a mão está presa. */
   function coach() {
-    const text = phase === 'charge' ? (power ? '' : 'Puxe para trás · volte devagar para desistir') : phase === 'aim' && tip ? tip : phase === 'aim' && match.log.length < 4 ? 'Arraste para virar · puxe o dedão e empurre' : '';
+    const text = phase === 'charge' ? (power ? '' : 'Puxe para trás · volte devagar para desistir') : phase === 'aim' && tip ? tip : phase === 'aim' && match.log.length < 4 ? 'Puxe a mão para trás e solte · arraste o chão para virar' : '';
     if ($('hint').textContent !== text) $('hint').textContent = text;
   }
   const facing = (p: { x: number; z: number }) => { const s = match.spot(); return Math.atan2(p.x - s.x, s.z - p.z); };
   /** Coloca a mão e a câmera atrás da jogadeira da vez, voltadas para o meio do círculo. */
   function turn() { angle = facing(RING); power = 0; shake = 0; tilt = 0; focus = 0; swing = null; firm = false; tip = ''; pointer = null; hand.hold(gripOf(held[match.who])); tall = +standing[match.who]; shadows = true; follow.z = 0; gauge(); raise(); adapt(); }
   const gripOf = (e: Effect): Grip => e === 'reto' || e === 'volta' ? e : 'curva';
-  /** As mãos de Volta e Curva são montadas aos poucos, começando pela escolhida, e nunca durante a puxada ou o teco. */
-  const toBuild: Grip[] = ['volta', 'curva'];
+  /** As mãos chegam da oficina, ou são montadas aqui aos poucos se ela falhou. Nunca entram durante a puxada ou o teco. */
+  const toBuild: Grip[] = ['reto', 'volta', 'curva'];
   function build() {
     if (!toBuild.length || phase !== 'menu' && phase !== 'pass' && phase !== 'aim' && phase !== 'end' || pointer !== null || swing) return;
-    const now = gripOf(held[match.who]), next = toBuild.includes(now) ? now : toBuild[0]; if (hand.prepare(next, next === now ? 12 : phase === 'aim' ? 4 : 8)) { toBuild.splice(toBuild.indexOf(next), 1); dirty = shadows = true; }
+    const now = gripOf(held[match.who]), next = toBuild.find(g => hand.ready(g) || shop.has(g)) ?? (toBuild.includes(now) ? now : toBuild[0]);
+    if (!hand.ready(next)) { const made = shop.take(next); if (made) hand.adopt(made); else if (!shop.alive) hand.prepare(next, next === 'reto' ? 30 : next === now ? 12 : phase === 'aim' ? 4 : 8); return; }
+    // no quadro seguinte vai para a placa, num canto de um pixel, para a primeira aparição não engasgar; a imagem inteira é redesenhada logo depois
+    toBuild.splice(toBuild.indexOf(next), 1); dirty = shadows = true; hand.rehearse(next, () => { const { width, height } = renderer.getSize(new THREE.Vector2()); renderer.setViewport(0, 0, 1, 1); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); renderer.setViewport(0, 0, width, height); });
   }
   /** O punho sobe quando há meio-fio, lombada ou outra bolinha embaixo dele; depende da direção da mira. */
   function raise() { const a = match.from(angle + shake), b = tall ? match.from(angle + shake, true) : a; origin.x = a.x; origin.z = a.z; origin.y = mix(a.y, b.y, ease(tall)) - GRIP; }
@@ -226,7 +232,10 @@ async function run() {
   $('go').onclick = () => { if (phase !== 'pass') return; (document.activeElement as HTMLElement | null)?.blur(); show(null); phase = 'return'; since = performance.now(); hud(); };
   $('resume').onclick = () => { if (!resume) return; phase = resume; resume = null; (document.activeElement as HTMLElement | null)?.blur(); show(phase === 'pass' ? 'pass' : null); shadows = true; hud(); };
   $('again').onclick = () => start(match.stake); $('change').onclick = menu;
-  addEventListener('resize', resize); canvas.addEventListener('webglcontextrestored', () => location.reload());
+  addEventListener('resize', resize); addEventListener('visibilitychange', () => { if (document.hidden) sound.rolling(0); });
+  // O celular pode tirar a placa de vídeo de uma aba que ficou no fundo. Ao devolver, só as texturas geradas nela precisam ser refeitas: a partida continua.
+  let gone = 0; canvas.addEventListener('webglcontextlost', () => { delete loading.dataset.result; loading.querySelector('span')!.textContent = 'Voltando para a rua…'; gone = window.setTimeout(() => fail('O celular fechou o 3D.'), 6000); });
+  canvas.addEventListener('webglcontextrestored', () => { clearTimeout(gone); gone = 0; try { bakeLight(); warm(); dirty = shadows = true; loading.dataset.result = 'ok'; } catch { location.reload(); } });
 
   /** Giro de cada bolinha quando o teco começou: a simulação parte sempre do zero. */
   const spin = balls.map(() => new THREE.Quaternion());
@@ -251,7 +260,7 @@ async function run() {
       // A contagem do Round inclui a jogadeira rival; quem decide o que vale é a partida.
       last = match.settle(); round = undefined; prepare(); phase = 'result'; since = now; shadows = true; report(last); hud();
     } else if (phase === 'result' && now - since > (last!.kind === 'again' ? 900 : 1500)) { advance(last!); dirty = true; }
-    else if (phase === 'return') { dirty = shadows = true; if (now - since > 620) { phase = 'aim'; hud(); } }
+    else if (phase === 'return') { dirty = shadows = true; if (now - since > 620) { phase = 'aim'; adapt(false); hud(); } }
     if (clearAt && now > clearAt) { $('message').textContent = ''; clearAt = 0; }
   }
   const camPos = new THREE.Vector3(), camTo = new THREE.Vector3(), offset = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), turned = new THREE.Quaternion();
@@ -311,15 +320,20 @@ async function run() {
     for (const [id, target] of [['toRival', rival], ['toRing', RING]] as const) { const d = target ? wrap(facing(target) - angle) : 0, side = !target || Math.abs(d) < half * .92 ? '' : d < 0 ? 'left' : 'right', e = $(id); if (e.dataset.side !== side) { e.dataset.side = side; e.hidden = !side; } }
     $('toRival').dataset.player = String(1 - match.who);
   }
-  let slow = 0, frames = 0;
-  /** Resolução conforme o ritmo do último teco. Só muda entre jogadas: realocar a imagem no meio do movimento dá engasgo. */
-  function adapt() { if (frames > 40 && (slow > 24 && ratio > .6 || slow < 17.5 && ratio < 1)) { ratio = clamp(ratio + (slow > 24 ? -.14 : .07), .6, 1); resize(); } frames = 0; }
+  const pace: number[] = [];
+  /** Resolução conforme o ritmo do último teco, ou da chegada da mão antes do primeiro. Só muda entre jogadas: realocar a imagem no meio do movimento dá engasgo. */
+  function adapt(up = true) {
+    // `up` falso só reduz: a chegada da mão é mais leve que um teco. A mediana ignora engasgos soltos; muito lento, desce dois degraus de uma vez
+    const slow = pace.length > 8 ? pace.sort((a, b) => a - b)[pace.length >> 1] : 20; pace.length = 0;
+    if (slow > 24 && ratio > .6 || up && slow < 17.5 && ratio < 1) { ratio = clamp(ratio + (slow > 40 ? -.28 : slow > 24 ? -.14 : .07), .6, 1); resize(); }
+  }
   function frame(now: number) {
-    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); update(now, dt); place(now, dt);
+    if (gone) { before = now; requestAnimationFrame(frame); return; } // sem placa de vídeo a partida espera
+    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); shop.pause(phase === 'charge' || phase === 'flick' || phase === 'fly'); update(now, dt); place(now, dt);
     if (dirty) {
       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
       renderer.render(scene, camera);
-      if ((phase === 'charge' || phase === 'fly') && dt < .06) { slow = frames++ ? slow * .94 + dt * 60 : dt * 1000; }
+      if (phase === 'charge' || phase === 'fly' || phase === 'return') pace.push(dt * 1000);
       const p = balls[shooter].mesh.position; Object.assign(loading.dataset, { ballX: p.x.toFixed(2), ballY: p.y.toFixed(2), ballZ: p.z.toFixed(2), angle: angle.toFixed(3), hand: hand.grip, power: power.toFixed(2), tall: tall.toFixed(2), grip: `${Math.round(grip.ax)},${Math.round(grip.ay)}`, triangles: String(renderer.info.render.triangles), calls: String(renderer.info.render.calls) });
     }
     requestAnimationFrame(frame);
@@ -330,7 +344,11 @@ async function run() {
     const kept: [THREE.Object3D, boolean, boolean][] = []; scene.traverse(o => { kept.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
     renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); for (const [o, visible, culled] of kept) { o.visible = visible; o.frustumCulled = culled; }
   }
+  // Os testes entram direto na mira: com eles tudo chega antes do menu.
+  if (query.has('debug')) { await rehearsal; while (!hand.ready('reto')) { build(); await nextFrame(); } }
   turn(); show('menu'); hud(); resize(); before = performance.now(); place(before, 0); warm(); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
-  loading.dataset.result = 'ok'; requestAnimationFrame(frame);
+  done('light'); await nextFrame(); loading.dataset.result = 'ok'; requestAnimationFrame(frame);
+  await rehearsal; while (!hand.ready('reto')) await nextFrame();
+  $<HTMLButtonElement>('go').disabled = false; $('go').textContent = 'Jogar';
 }
-run().catch(error => { loading.dataset.result = 'error'; loading.querySelector('span')!.textContent = 'Não foi possível abrir a cena 3D neste aparelho.'; console.error(error); });
+run().catch(error => { fail(/WebGL/.test(String(error)) ? 'Este navegador não abriu o 3D. Se veio pelo WhatsApp, abra o link no Chrome ou no Safari.' : 'Não deu para abrir o jogo. Confira a internet.'); console.error(error); });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { gripCenter, shooterRadius, StreetHand } from '../src/street/hand.ts';
+import { carving, gripCenter, parcel, shooterRadius, StreetHand } from '../src/street/hand.ts';
 
 const hand = new StreetHand(new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), .165), g = hand.skin.geometry, positions = g.getAttribute('position');
 
@@ -39,4 +39,11 @@ for (const grip of ['volta', 'curva'] as const) test(`pegada ${grip}: montada ao
     if (!charge && !release) assert.ok(Math.abs(gap - shooterRadius) < .22, `folga ${gap - shooterRadius}`); assert.ok(low > -1.2, `chão ${low}`);
   }
   hand.pose(0, 0); hand.hold('reto'); hand.pose(0, 0); assert.equal(hand.grip, 'reto');
+});
+test('mão esculpida fora da linha principal: idêntica à montada aqui, mesmo depois da viagem', () => {
+  const work = carving('reto', .165); let next = work.next(); while (!next.done) next = work.next(); const sent = parcel('reto', next.value);
+  const far = new StreetHand(new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), .165, false); far.pose(.5, 0); far.adopt(structuredClone({ grip: sent.grip, parts: sent.parts }, { transfer: sent.loads })); far.pose(0, 0); assert.equal(far.grip, 'reto');
+  const near = new StreetHand(new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), .165), [a, b] = [far, near].map(h => h.skin.geometry); assert.deepEqual(a.index!.array, b.index!.array);
+  for (const name of Object.keys(b.attributes)) assert.deepEqual(a.getAttribute(name).array, b.getAttribute(name).array, name);
+  for (const name of ['position', 'normal'] as const) b.morphAttributes[name]!.forEach((m, i) => assert.deepEqual(a.morphAttributes[name]![i].array, m.array, `alvo ${name}`));
 });

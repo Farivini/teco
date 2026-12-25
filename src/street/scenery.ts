@@ -19,15 +19,16 @@ const BRICK = /* glsl */`
   vec2 brick(vec2 p,vec2 s){vec2 q=p/s;float row=floor(q.y);q.x+=.5*mod(row,2.)+.08*sin(row*7.);vec2 i=floor(q),f=fract(q);vec2 e=min(f,1.-f)*s;float n=texture2D(tNoise,p*.045).b-.5;
     return vec2(smoothstep(.06,.30,min(e.x,e.y)+n*.25),fract(sin(dot(i,vec2(12.98,78.23)))*4375.85));}
 `;
-function wallMaterial(kind: 'plaster' | 'brick' | 'paint', color = 0xffffff, key = '') {
-  const c = new THREE.Color(color), rgb = `vec3(${c.r.toFixed(3)},${c.g.toFixed(3)},${c.b.toFixed(3)})`;
+/** A cor entra como valor, e não no texto: todas as casas usam o mesmo programa da placa de vídeo. */
+function wallMaterial(kind: 'plaster' | 'brick' | 'paint', color = 0xffffff) {
+  const c = new THREE.Color(color), wash = new THREE.Vector3(c.r, c.g, c.b);
   const paint = kind === 'paint';
   return patch(new THREE.MeshStandardMaterial({ roughness: .95 }), {
-    key: `wall-${kind}-${key}${color}`, head: BRICK + 'float gH;',
+    key: `wall-${kind}`, uniforms: { wash: { value: wash } }, head: BRICK + 'float gH;uniform vec3 wash;',
     color: /* glsl */`{vec2 p=vRest.xy;float n=texture2D(tNoise,p/58.).r,m=texture2D(tNoise,p/21.).b,s=texture2D(tNoise,p/150.+.3).r,spots=texture2D(tNoise,p/33.).a;
       vec2 b=brick(p,vec2(6.6,2.5));
       vec3 clay=mix(vec3(.36,.115,.055),vec3(.56,.23,.115),b.y)*(.7+.6*m);vec3 raw=mix(vec3(.34,.23,.16),clay,b.x);
-      vec3 plaster=${kind === 'plaster' ? 'mix(vec3(.50,.335,.235),vec3(.70,.50,.355),smoothstep(.3,.7,n))' : paint ? rgb + '*mix(.72,1.12,smoothstep(.25,.75,n))' : 'vec3(.5,.3,.2)'};
+      vec3 plaster=${kind === 'plaster' ? 'mix(vec3(.50,.335,.235),vec3(.70,.50,.355),smoothstep(.3,.7,n))' : paint ? 'wash*mix(.72,1.12,smoothstep(.25,.75,n))' : 'vec3(.5,.3,.2)'};
       plaster*=.80+.36*m;plaster=mix(plaster,plaster*vec3(.62,.60,.60),smoothstep(.52,.72,s)*.7);
       float worn=${kind === 'brick' ? '1.' : paint ? 'smoothstep(.66,.70,n+.10*m)*.6' : 'smoothstep(.600,.632,s*.60+n*.38+.07*m)'};
       // escorridos de chuva e umidade no rodapé
@@ -36,7 +37,7 @@ function wallMaterial(kind: 'plaster' | 'brick' | 'paint', color = 0xffffff, key
     normal: 'normal=bumpBy(normal,-vViewPosition,gH*1.87);', output: `outgoingLight+=diffuseColor.rgb*vec3(1.,.80,.60)*${paint ? '.62' : '.20'};`,
   });
 }
-const plain = (color: number, key: string, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => patch(new THREE.MeshStandardMaterial({ color, roughness: .8, ...extra }), { key: 'plain-' + key });
+const plain = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => patch(new THREE.MeshStandardMaterial({ color, roughness: .8, ...extra }), { key: 'plain' });
 
 function panel(a: THREE.Vector3, b: THREE.Vector3, h0: number, h1: number, material: THREE.Material, thick = 5) {
   const l = Math.hypot(b.x - a.x, b.z - a.z), g = new THREE.BoxGeometry(l, 1, thick, 24, 1, 1), p = g.getAttribute('position');
@@ -120,14 +121,14 @@ function building(a: THREE.Vector3, w: number, h: number, roof: number, color: n
     const o = new THREE.PlaneGeometry(ow * w, oh * h); o.translate((x + ow / 2) * w, (y + oh / 2) * h, .5); glass.push(o);
     for (const [bx, by, bw, bh] of [[x - .015, y - .015, ow + .03, .03], [x - .015, y + oh - .015, ow + .03, .03], [x - .015, y, .03, oh], [x + ow - .015, y, .03, oh], [x + ow / 2 - .01, y, .02, oh]]) { const f = new THREE.BoxGeometry(bw * w, bh * h, 1.6); f.translate((bx + bw / 2) * w, (by + bh / 2) * h, .8); frame.push(f); }
   }
-  if (glass.length) { group.add(new THREE.Mesh(mergeGeometries(glass)!, plain(0x3a2a20, 'pane', { roughness: .4 }))); group.add(new THREE.Mesh(mergeGeometries(frame)!, plain(0xb08a68, 'frame'))); }
+  if (glass.length) { group.add(new THREE.Mesh(mergeGeometries(glass)!, plain(0x3a2a20, { roughness: .4 }))); group.add(new THREE.Mesh(mergeGeometries(frame)!, plain(0xb08a68))); }
   // telhado de barro em duas águas, com cumeeira paralela à fachada
   const over = 7, tile = patch(new THREE.MeshStandardMaterial({ roughness: .9, side: THREE.DoubleSide }), { key: 'roof', head: 'float gT;', color: `{vec2 p=vRest.xy;float wave=.5+.5*cos(p.x*1.55),row=fract(p.y/6.5);float n=texture2D(tNoise,p/27.).r,id=fract(sin(floor(p.x/4.05)*12.9+floor(p.y/6.5)*78.2)*437.5);gT=wave*.9+row*.5;diffuseColor.rgb=mix(vec3(.30,.095,.045),vec3(.60,.235,.115),id*.6+n*.5)*mix(.35,1.1,wave)*mix(.65,1.05,row);}`, normal: 'normal=bumpBy(normal,-vViewPosition,gT);' });
   for (const s of [1, -1]) {
     const run = deep / 2 + over, up = roof - h, len = Math.hypot(run, up), r = new THREE.PlaneGeometry(w + over * 2, len); r.translate(w / 2, len / 2, 0);
     const m = new THREE.Mesh(r, tile); m.position.set(0, h - up * over / run + 1, -deep / 2 + s * run); m.rotation.x = s * -(Math.PI / 2 - Math.atan2(up, run)); group.add(m);
   }
-  const eave = new THREE.BoxGeometry(w + over * 2, 1.8, 1.8); eave.translate(w / 2, h - .8, over - 1); group.add(new THREE.Mesh(eave, plain(0x5b3322, 'eave')));
+  const eave = new THREE.BoxGeometry(w + over * 2, 1.8, 1.8); eave.translate(w / 2, h - .8, over - 1); group.add(new THREE.Mesh(eave, plain(0x5b3322)));
   group.position.copy(a); group.rotation.y = yaw; return group;
 }
 
@@ -171,7 +172,7 @@ function tree(rand: () => number, leafList: Leaf[]) {
     const d = D - 58, m = new THREE.Mesh(fruit, skin); m.position.copy(spot(x, d)); m.position.y = rise(row, d); m.scale.setScalar(px * depthOf(d) / FOCAL); m.rotation.z = tilt; group.add(m);
     stems.push(tube([m.position.clone().add(V(0, m.scale.y * 1.2, 0)), m.position.clone().add(V(1, 12, -2)), m.position.clone().add(V(-1, 26, -6))], .32, 6, 5));
   }
-  group.add(new THREE.Mesh(mergeGeometries(stems)!, plain(0x6b5a26, 'stem')));
+  group.add(new THREE.Mesh(mergeGeometries(stems)!, plain(0x6b5a26)));
   return group;
 }
 
@@ -222,7 +223,7 @@ function bicycle(R: number) {
   steel.push(tube([crank.clone().setZ(R * .1), crank.clone().add(V(R * .20, -R * .30, R * .12))], f * .55, 1, 5), tube([crank.clone().setZ(-R * .1), crank.clone().add(V(-R * .20, R * .30, -R * .12))], f * .55, 1, 5));
   for (const p of [V(R * .20, -R * .30, R * .20), V(-R * .20, R * .30, -R * .20)]) { const g = new THREE.BoxGeometry(R * .22, R * .05, R * .16); g.translate(crank.x + p.x, crank.y + p.y, p.z); black.push(g); }
   const strip = (l: THREE.BufferGeometry[]) => mergeGeometries(l.map(g => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute('uv'); return n; }))!;
-  group.add(new THREE.Mesh(strip(black), plain(0x17130f, 'tire', { roughness: .7 })), new THREE.Mesh(strip(steel), plain(0x8b7d6d, 'steel', { roughness: .38, metalness: .55 })), new THREE.Mesh(strip(paint), plain(0x7d1a16, 'frame-red', { roughness: .35, metalness: .15 })));
+  group.add(new THREE.Mesh(strip(black), plain(0x17130f, { roughness: .7 })), new THREE.Mesh(strip(steel), plain(0x8b7d6d, { roughness: .38, metalness: .55 })), new THREE.Mesh(strip(paint), plain(0x7d1a16, { roughness: .35, metalness: .15 })));
   return group;
 }
 
@@ -264,7 +265,7 @@ function litter(rand: () => number) {
   for (const { x, z, turn, s } of LEAVES) {
     const leaf = new THREE.Mesh(green, leafMat); leaf.scale.set(s, s, s); leaf.position.set(x, .55 * s + .5 + height(x + 3 * s, z), z); leaf.rotation.set(.12, turn, .1); leaf.castShadow = leaf.receiveShadow = true; group.add(leaf);
   }
-  const g0 = groundAt(1248, 588), g1 = groundAt(1368, 594), rest = (t: number, y: number) => { const p = g0.clone().lerp(g1, t); return p.setY(height(p.x, p.z) + y); }, twig = tube([rest(0, .5), rest(.4, .75), rest(.7, .6), rest(1, .7)], .42, 14, 7), tm = new THREE.Mesh(twig, plain(0x9a7a5c, 'twig')); // galho seco: afina e fecha nas pontas, com um nó
+  const g0 = groundAt(1248, 588), g1 = groundAt(1368, 594), rest = (t: number, y: number) => { const p = g0.clone().lerp(g1, t); return p.setY(height(p.x, p.z) + y); }, twig = tube([rest(0, .5), rest(.4, .75), rest(.7, .6), rest(1, .7)], .42, 14, 7), tm = new THREE.Mesh(twig, plain(0x9a7a5c)); // galho seco: afina e fecha nas pontas, com um nó
   { const p = twig.getAttribute('position'), ring = 8, c = new THREE.Vector3(), v = new THREE.Vector3(); for (let i = 0; i < 15; i++) { c.set(0, 0, 0); for (let j = 0; j < 7; j++) c.add(v.fromBufferAttribute(p, i * ring + j)); c.divideScalar(7); const t = i / 14, k = i % 14 ? .62 + .30 * t + .30 * Math.exp(-((t - .8) ** 2) * 90) : .08; for (let j = 0; j < ring; j++) { v.fromBufferAttribute(p, i * ring + j).sub(c).multiplyScalar(k).add(c); p.setXYZ(i * ring + j, v.x, v.y, v.z); } } twig.computeVertexNormals(); }
   tm.castShadow = tm.receiveShadow = true; group.add(tm);
   return group;
@@ -288,14 +289,14 @@ function acrossTheStreet(rand: () => number, lite: boolean) {
     const lit = Math.max(0, k.y * .5 + .5) * rand(); green.push({ p, dir: k.clone().add(V((rand() - .5) * 1.4, -.5 - rand() * .6, (rand() - .5) * 1.2)).normalize(), roll: rand() * 3, s: size * (.7 + rand() * .6), hue: .3 + rand() * .7, sun: bright * (.10 + lit * lit * 1.5), ao: .28 + .72 * q * (k.z > 0 ? 1 : .6) }); } };
   group.add(building(at(-205, 172), 128, 66, 92, 0xc7785a, [[.12, .40, .20, .32], [.44, .05, .17, .66, true], [.72, .40, .18, .32]], 120, .10));
   group.add(building(at(-62, 186), 104, 58, 84, 0x7fae9c, [[.10, .05, .20, .68, true], [.46, .40, .20, .30], [.76, .40, .16, .30]], 110));
-  group.add(panel(at(42, 180), at(150, 172), 40, 44, wallMaterial('paint', 0xd8b46a, 'across'), 6));
+  group.add(panel(at(42, 180), at(150, 172), 40, 44, wallMaterial('paint', 0xd8b46a), 6));
   group.add(gate(at(150, 172), at(206, 160), 47));
-  group.add(panel(at(206, 160), at(300, 42), 50, h + 6, wallMaterial('brick'), 7), panel(at(-330, 72), at(-205, 172), h, 50, wallMaterial('plaster', 0xffffff, 'left'), 7));
+  group.add(panel(at(206, 160), at(300, 42), 50, h + 6, wallMaterial('brick'), 7), panel(at(-330, 72), at(-205, 172), h, 50, wallMaterial('plaster'), 7));
   group.add(building(at(70, 300), 110, 92, 122, 0xd9c08c, [[.2, .5, .2, .25], [.6, .5, .2, .25]], 120, -.05));
   const trunks = [tube([at(18, 232), at(20, 230).setY(48), at(14, 230).setY(96)], 3.6, 6, 7), tube([at(20, 230).setY(48), at(40, 228).setY(98)], 2.4, 4, 6), tube([at(246, 210), at(250, 208).setY(80)], 3, 4, 6), tube([at(-250, 210), at(-247, 210).setY(80)], 3, 4, 6)];
   for (const [x, h] of [[-72, 150], [176, 150]]) trunks.push(tube([at(x, 166), at(x, 166).setY(h)], 1.7, 1, 7), tube([at(x - 12, 166).setY(h - 9), at(x + 12, 166).setY(h - 9)], .8, 1, 4));
   for (const o of [-10, 0, 10]) trunks.push(tube([V(-72 + o, 141, -166), V(52 + o, 132, -166), V(176 + o, 141, -166)], .22, 10, 3));
-  group.add(new THREE.Mesh(mergeGeometries(trunks)!, plain(0x4a3426, 'thin-trunk')));
+  group.add(new THREE.Mesh(mergeGeometries(trunks)!, plain(0x4a3426)));
   const f = lite ? .7 : 1; for (const [x, y, d, rx, ry, n, size, b] of [[20, 112, 230, 58, 38, 760, 1.05, 1], [70, 96, 236, 40, 28, 360, 1, 1], [-28, 100, 240, 36, 28, 320, 1, .9], [110, 46, 190, 44, 14, 330, .8, 1.05], [250, 92, 208, 50, 36, 420, 1.05, .9], [-250, 92, 210, 52, 36, 420, 1.05, .8], [-140, 98, 300, 60, 34, 300, 1.2, .8]]) shrub(x, y, d, rx, ry, Math.round(n * f), size, b);
   const crown = leaves(green, leafShape(8.4, 1.7, .35, lite ? 2 : 4), leafMaterial()); group.add(crown);
   const tuft: Leaf[] = []; for (let i = 0; i < 260; i++) { const x = -200 + rand() * 400, d = (x < -70 ? 171 : x < 42 ? 185 : 176 - Math.max(0, x - 42) * .06); if (Math.floor(x / 13) % 3 === 0) continue; tuft.push({ p: V(x, -.1, -d + 1 + rand() * 3), dir: V((rand() - .5) * 1.1, 1, (rand() - .5) * .9).normalize(), roll: rand() * 6, s: .5 + rand() * .9, hue: .3 + rand() * .6, sun: .25 + rand() * .6, ao: .8 }); }
@@ -312,22 +313,22 @@ export function createScenery(lite = false) {
   group.add(hills());
   // Lado esquerdo: muro de tijolo, jardim e casas
   group.add(panel(spot(-190, 205), spot(57, 262), rise(-60, 230), rise(-60, 250), wallMaterial('brick'), 7));
-  group.add(panel(spot(50, 330), spot(405, 400), rise(60, 360), rise(112, 400), wallMaterial('plaster', 0xffffff, 'left'), 5));
+  group.add(panel(spot(50, 330), spot(405, 400), rise(60, 360), rise(112, 400), wallMaterial('plaster'), 5));
   group.add(house(398, 466, 415, 106, 84, 0xd6a03a, [[.40, .42, .30, .30], [.82, 0, .14, .62, true]], 62, .05));
   group.add(house(468, 562, 520, 121, 97, 0x8db6d2, [[.62, .02, .16, .62, true], [.22, .38, .18, .28], [.86, .36, .09, .28]], 80, .06));
   group.add(house(563, 597, 800, 166, 152, 0xa65a3c, [[.3, .3, .25, .35]], 160, .05));
   group.add(house(640, 668, 1500, 184, 176, 0xb98a5e, [], 200), house(676, 716, 1900, 186, 178, 0xc7a27c, [], 200));
   group.add(house(752, 800, 620, 138, 116, 0xc98a70, [[.18, .30, .16, .34], [.55, 0, .2, .55, true]], 190, -.06));
-  group.add(panel(spot(796, 470), spot(905, 380), rise(168, 460), rise(150, 380), wallMaterial('paint', 0xcf9a35, 'far'), 5));
+  group.add(panel(spot(796, 470), spot(905, 380), rise(168, 460), rise(150, 380), wallMaterial('paint', 0xcf9a35), 5));
   // Lado direito: muro, portão, pilar
   const w0 = spot(1000, 330), w1 = spot(1346, 226), g1 = spot(1634, 200), end = spot(1800, 186);
-  group.add(panel(w0, w1, rise(96, 330), rise(28, 226), wallMaterial('plaster', 0xffffff, 'right'), 7));
-  const pillar = panel(w1.clone().add(V(-4, 0, 1)), w1.clone().add(V(1.5, 0, 0)), rise(14, 226), rise(14, 226), wallMaterial('plaster', 0xffffff, 'right'), 6); group.add(pillar);
+  group.add(panel(w0, w1, rise(96, 330), rise(28, 226), wallMaterial('plaster'), 7));
+  const pillar = panel(w1.clone().add(V(-4, 0, 1)), w1.clone().add(V(1.5, 0, 0)), rise(14, 226), rise(14, 226), wallMaterial('plaster'), 6); group.add(pillar);
   group.add(gate(w1.clone().add(V(1.5, 0, 0)), g1, rise(4, 212)));
-  group.add(panel(g1, end, rise(-30, 200), rise(-60, 186), wallMaterial('plaster', 0xffffff, 'right'), 8));
+  group.add(panel(g1, end, rise(-30, 200), rise(-60, 186), wallMaterial('plaster'), 8));
   // Continuação dos muros para fora do quadro: nada de vazio quando a mira gira
   const h = rise(-60, 186), far = V(330, 0, 10), left = spot(-190, 205), back = V(-300, 0, -20);
-  group.add(panel(end, far, h, h, wallMaterial('plaster', 0xffffff, 'right'), 8), panel(back, left, h + 6, rise(-60, 230), wallMaterial('brick'), 7));
+  group.add(panel(end, far, h, h, wallMaterial('plaster'), 8), panel(back, left, h + 6, rise(-60, 230), wallMaterial('brick'), 7));
   // Bicicleta encostada
   const along = w1.clone().sub(w0).normalize(), bikeAt = spot(1212, 262), R = 37 * depthOf(258) / FOCAL, bike = bicycle(R);
   for (let t = 0; t < w0.distanceTo(w1); t += .5) { const p = w0.clone().addScaledVector(along, t).add(V(-along.z, 0, along.x).multiplyScalar(4.2)); if (p.x >= spot(1212, -p.z).x) { bikeAt.copy(p); break; } }
@@ -337,16 +338,16 @@ export function createScenery(lite = false) {
   for (const [x, d, row, r] of [[559, 640, 60, 1.6], [615, 1000, 113, 1.8], [725, 1150, 112, 1.8], [650, 1900, 150, 2]] as const) { const p = spot(x, d), h = rise(row, d); poles.push(tube([p.clone().setY(-1), p.clone().setY(h)], r, 1, 7)); poles.push(tube([V(p.x - 11, h - 8, p.z), V(p.x + 11, h - 8, p.z)], .8, 1, 4)); tops.push(V(p.x, h - 7, p.z)); }
   const from = V(tops[0].x - 260, tops[0].y + 95, tops[0].z + 330);
   for (const o of [-9, 0, 9]) for (const [a, b] of [[from, tops[0]], [tops[0], tops[1]], [tops[1], tops[3]]]) { const m = a.clone().lerp(b, .5); m.y -= 7; poles.push(tube([a.clone().add(V(o, 0, 0)), m.add(V(o, 0, 0)), b.clone().add(V(o, 0, 0))], .22, 10, 3)); }
-  group.add(new THREE.Mesh(mergeGeometries(poles)!, plain(0x4a3a30, 'pole')));
+  group.add(new THREE.Mesh(mergeGeometries(poles)!, plain(0x4a3a30)));
   group.add(tree(rand, mango), acrossTheStreet(random(911), lite));
   // Jardim à esquerda e árvores ao fundo
   for (const [x, y, rx, ry, d, n, s, b] of [[95, 60, 90, 70, 300, 760, .92, .85], [205, 70, 95, 90, 330, 900, .85, 1.0], [320, 96, 74, 74, 350, 720, .75, 1.1], [385, 52, 52, 60, 345, 380, .7, 1.1], [90, 165, 62, 38, 275, 320, .85, .7], [180, 182, 60, 30, 300, 240, .7, .7], [265, 178, 60, 34, 320, 220, .7, .85], [345, 150, 40, 36, 360, 160, .7, 1.0]] as const) bush(garden, rand, x, y, rx, ry, d, n, s, b);
   const trunks: THREE.BufferGeometry[] = [];
   for (const [x, d, row] of [[343, 352, 120], [212, 322, 110], [262, 330, 120], [840, 520, 175], [612, 1050, 180], [722, 1200, 185]] as const) { const p = spot(x, d); trunks.push(tube([p.clone(), p.clone().add(V(1.5, rise(row, d) * .5, 0)), p.clone().add(V(-1, rise(row, d), 0))], 1.8 + d * .0012, 5, 7)); }
-  group.add(new THREE.Mesh(mergeGeometries(trunks)!, plain(0x4a3020, 'thin-trunk')));
+  group.add(new THREE.Mesh(mergeGeometries(trunks)!, plain(0x4a3020)));
   for (const [x, y, rx, ry, d, n, s, b] of [[836, 148, 46, 40, 520, 340, .95, 1.1], [612, 166, 30, 30, 1050, 260, 1.4, .9], [722, 178, 26, 24, 1200, 200, 1.5, .9], [580, 190, 22, 12, 900, 90, 1.3, .7], [1010, 60, 60, 60, 372, 260, .9, .6], [1160, 30, 90, 46, 372, 380, .95, 1.0], [1290, 14, 80, 34, 330, 300, .9, 1.1], [1500, -18, 130, 26, 262, 260, .8, 1.0]] as const) bush(garden, rand, x, y, rx, ry, d, n, s, b);
   // vasos
-  const pot = new THREE.LatheGeometry([[0, 0], [5, 0], [6.8, 10], [7.4, 10.4], [7.4, 12], [6, 12]].map(([x, y]) => new THREE.Vector2(x, y)), 20), clay = plain(0x9a5233, 'clay');
+  const pot = new THREE.LatheGeometry([[0, 0], [5, 0], [6.8, 10], [7.4, 10.4], [7.4, 12], [6, 12]].map(([x, y]) => new THREE.Vector2(x, y)), 20), clay = plain(0x9a5233);
   for (const [x, d, s] of [[84, 268, .95], [272, 330, .8], [140, 280, .7]] as const) { const m = new THREE.Mesh(pot, clay); m.position.copy(spot(x, d)).setY(-.1); m.scale.setScalar(s); group.add(m); }
   const mat = leafMaterial();
   group.add(leaves(mango, leafShape(12.5, 1.65, .45, lite ? 4 : 5), mat), leaves(garden, leafShape(7.6, 1.7, .35, lite ? 2 : 4), mat), tufts(rand));
