@@ -8,7 +8,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
 .pill b{font-size:1.85em;font-style:italic;font-weight:900;letter-spacing:.01em}
 #turn{left:max(1.4em,env(safe-area-inset-left));top:max(1.1em,env(safe-area-inset-top))}
 #points{right:max(1.4em,env(safe-area-inset-right));top:max(1.1em,env(safe-area-inset-top));gap:.5em}
-#points small{font-size:1.35em;font-style:italic;font-weight:900}
+#clock{font-size:1.1em;font-weight:700;font-variant-numeric:tabular-nums;opacity:.85}#clock.last{color:#ffd166;opacity:1}
 #force{left:max(1.4em,env(safe-area-inset-left));bottom:max(1.5em,env(safe-area-inset-bottom));height:2.7em;padding:0 .8em 0 1.4em}
 #force em{font-size:1.18em}
 .gauge{position:relative;width:11.4em;height:1.5em;border-radius:.75em;border:.13em solid var(--gold);background:#3b2a17;overflow:hidden}

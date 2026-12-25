@@ -322,15 +322,28 @@ Comparação que levou à escolha (robô que conhece a regra, aposta 3, 300 part
 
 **Visto e não alterado:** 11% dos tecos mirados na jogadeira rival passam por cima sem encostar, mais com força alta e de perto; burquinha empurrada que toca na jogadeira não conta e não dá aviso.
 
-**Ajuda do fim (`AID`) com a regra nova, a decidir com Vinicius:** quem está atrás quando restam 3 já vira 52% ± 7 das vezes **sem ajuda** (era 33% com a regra antiga) e 58% ± 7 com ela, entre robôs iguais, aposta 3, 60 partidas-base. No bom contra fraco, 42% ± 10 sem e 52% ± 10 com (40). A partida foi de cerca de 43 para 56 tecos com estes robôs, que caçam muito o rival. Ou seja, estar na frente no fim deixou de ser vantagem; recomendado desligar (`AID.on = false`). Continua ligada até ele responder.
+**Ajuda do fim (`AID`), desligada em 25/12 com o ok de Vinicius (`AID.on = false`):** quem está atrás quando restam 3 já vira 52% ± 7 das vezes **sem ajuda** (era 33% com a regra antiga) e 58% ± 7 com ela, entre robôs iguais, aposta 3, 60 partidas-base. No bom contra fraco, 42% ± 10 sem e 52% ± 10 com (40). A partida foi de cerca de 43 para 56 tecos com estes robôs, que caçam muito o rival. Ou seja, estar na frente no fim deixou de ser vantagem; por isso foi desligada. O código e os testes ficaram, para religar se ele pedir.
 
 ### 2026-12-24 — Claude — jogar com os amigos, em estudo
 **Pedido de Vinicius:** cada um na sua casa, sala com link, 5 burquinhas mais a jogadeira para cada um; quem não está na vez só assiste às bolinhas, com nome em cima de cada uma; escolher a jogadeira; cada bolinha com perfil e nota geral, no estilo das cartinhas do FIFA; chat de voz. O pedido abre a restrição de "sem backend", só para isto e depois de ele escolher o caminho; nada foi contratado nem criado.
 
-Quatro agentes estudaram e só propuseram; nada disso está no jogo. Falta a resposta de Vinicius.
+Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a seção seguinte.
 
 - **Sala e link:** mandar só o teco, cada aparelho refaz a jogada, e um retrato da partida confere e corrige a cada teco. Servidor sugerido: uma sala por link em Cloudflare Durable Objects, com o site na Vercel. Primeiro passo: trocar `Math.sin`, `atan2`, `hypot` e afins de `match`, `round` e `field` por contas próprias, porque Chromium e o motor do Safari diferem na última casa. Só quem joga chama `match.fire`; os outros usam `match.replay`. Só atirar depois do retrato do teco anterior.
 - **Voz:** WebRTC direto, até 4 pessoas, com repasse (TURN) da Cloudflare. No iPhone o som do jogo fica abafado com o microfone aberto. Antes de abrir ao público, ver o ECA Digital. Defeito a corrigir: `sound.ts` só religa o áudio no estado `suspended`, e o iPhone também usa `interrupted`.
 - **Quem assiste:** protótipo com nome só nas jogadeiras e placar para 6. Melhor com 3 ou 4 pessoas, pondo 2 das 5 burquinhas cada. Com 3 ou mais, a ajuda do fim (`AID`) falha: quase sempre ajuda o primeiro da lista.
 - **Jogadeiras:** sete, todas com nota 80 e perfis diferentes, entre 46,8% e 51,9% de vitórias (± 2,3, aposta 3). Nota diferente fica injusta: 85 contra 70 ganhou 63% ± 6. A partida refeita passa a precisar também da escolha de cada um.
 - **Alerta:** com a regra "leva tudo", quase toda partida entre robôs que caçam o líder termina com uma pessoa com tudo.
+
+### 2026-12-25 — Claude — rumo ao jogo com os amigos
+**Aprovado por Vinicius:** jogadeiras com cartinha, todas com nota 80; depois dois amigos por link na conta Cloudflare dele, plano grátis (se pedir cartão, parar e avisar); depois sala até 4 pessoas, 5 burquinhas cada, com a tela de quem assiste. Demorou 60 s, perde a vez; quem chega no meio só assiste; quem caiu e não voltou devolve o que ganhou ao círculo; em grupo, tirar duas zera a Mão Firme só de quem foi acertado. No mesmo celular continuam 7 burquinhas.
+- **No máximo 5 partidas online ao mesmo tempo.**
+- **Partida de até 10 minutos:** se o círculo não esvaziar, ganha quem tem mais. Já está no jogo.
+- **Cartinhas logo no início**, depois do nick de cada um, com algumas supremas bloqueadas em fogo azul. Em andamento, com um agente. Falta decidir como se liberam e se serão mais fortes.
+- **Não fazer:** botão de mandar a partida com erro; usar a Spawnite (o jogo só poderia ser publicado lá).
+
+**Fila, para depois:** abrir o link e já cair na sala, sem conta. **Ainda não:** jogar com desconhecidos.
+
+**Relógio** (`main.ts`): conta só com a partida em andamento; para no menu, no tira-início e com o jogo minimizado. No zero, o teco da vez é o último, e o que ficou no círculo não conta para ninguém (`Match.close`). `?tempo=segundos` serve para testar.
+
+**Em andamento, com agentes:** começo do jogo e fluidez; doze técnicas de imagem que ele listou (ruído procedural, normal, rugosidade, oclusão, sombra suave, luz sob a pele, reflexo plano, cáustica, fresnel, neblina volumétrica, bloom e ACES).

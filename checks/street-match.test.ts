@@ -64,6 +64,10 @@ test('bateu no rival e o empurrou para dentro: leva as ganhas dele, e ele volta 
   }
   assert.ok(seen, 'nenhuma força empurrou para dentro');
 });
+test('acabou o tempo: a partida fecha como está, e as do círculo não contam para ninguém', () => {
+  const m = staged([{ x: ring.x, z: ring.z - 20 }, { x: ring.x + 9, z: ring.z }]); const totals = [m.total(0), m.total(1)]; gains(m, 0); m.close();
+  assert.equal(m.phase, 'end'); assert.equal(m.inRing.length, 2); assert.deepEqual([m.total(0), m.total(1)], totals); assert.equal(totals[0] + totals[1], 2 * BAG - 2); assert.equal(m.winner, totals[0] === totals[1] ? -1 : totals[0] > totals[1] ? 0 : 1);
+});
 test('mão encostada no meio-fio sobe, e o teco elevado cai à mesma distância', () => {
   const wall = ARENA.z - ARENA.halfZ + 1.6, out = Math.PI; // de costas para o meio-fio do fundo, jogando para +z
   assert.ok(Math.abs(lift(0, wall, out) - CURB.height) < .01); assert.ok(lift(0, wall, 0) < 1); assert.equal(lift(LINE.x, LINE.z, 0), 0);

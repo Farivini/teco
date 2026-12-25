@@ -20,8 +20,9 @@ export type Marble = { id: number; radius: number; x: number; z: number; place: 
  * bolinha sai da mão a física é a de sempre, e o teco de quem está na frente nunca é alterado.
  * Repetição: o desvio vai para o `log` (`Shot.aid`), e `replay` usa o valor gravado, mesmo que esta constante mude depois.
  * O jogo não tem texto sobre isso. Medições em AGENTS.md; regras em checks/street-aid.test.ts. `on: false` desliga tudo.
+ * Desligada em 25/12/2026: com "acertou o rival, leva tudo", quem está atrás já vira metade das vezes sem ajuda.
  */
-export const AID = { on: true, left: 3, chance: .7, near: 3, cap: 1, steps: 450 };
+export const AID = { on: false, left: 3, chance: .7, near: 3, cap: 1, steps: 450 };
 const DEG = Math.PI / 180, round4 = (v: number) => Math.round(v * 1e4) / 1e4, round3 = (v: number) => Math.round(v * 1e3) / 1e3;
 export type Shot = { angle: number; power: number; /** Mão Firme */ firm?: true; /** jogado de pé */ up?: true; /** pegada com efeito */ grip?: Exclude<Effect, 'reto'>; /** desvio (rad) da chance a mais; ver AID */ aid?: number };
 export type Outcome = {
@@ -111,6 +112,8 @@ export class Match {
     /** Corpo da simulação → jogador (0…) ou burquinha (players + id). */
     this.ids = [this.who, ...rivals, ...marbles.map(m => this.players + m.id)]; return this.round;
   }
+  /** Acabou o tempo: a partida termina como está, e o que ficou no círculo não é de ninguém. O relógio é de quem chama. */
+  close() { this.phase = 'end'; }
   /** As burquinhas que este jogador ganhou na partida e ainda tem: é o que perde se acertarem a jogadeira dele. */
   private spoils(p: number) { return this.marbles.filter(m => m.place === 'bag' && m.won && m.holder === p); }
   settle(): Outcome {

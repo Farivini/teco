@@ -81,6 +81,8 @@ async function run() {
   let mode: 'look' | 'pull' = 'look', finger: Pull | undefined, cock = 0, notch = 0, snapping = 55;
   let help = false; try { help = localStorage.getItem('teco.ajuda') === '1'; } catch { /* sem armazenamento */ }
   let angle = 0, press = 0, pressAngle = 0, downX = 0, downY = 0, power = 0, since = 0, before = 0, acc = 0, pointer: number | null = null, dirty = true, shadows = true, clearAt = 0, ratio = 1;
+  /** Segundos de partida, fora o tira-início, o menu e o jogo minimizado. No zero, o teco da vez é o último. */
+  const LIMIT = Number(query.get('tempo')) || 600; let left = LIMIT, called = false;
   const follow = new THREE.Vector3(), message = (text: string, ms = 1000) => { $('message').textContent = text; clearAt = performance.now() + ms; };
   const plural = (n: number) => `${n} ${n === 1 ? 'burquinha' : 'burquinhas'}`;
   const show = (id: 'menu' | 'pass' | 'end' | null) => { for (const c of ['menu', 'pass', 'end']) $(c).hidden = c !== id; };
@@ -126,7 +128,7 @@ async function run() {
     // Nas duas primeiras partidas do aparelho a mão treme pela metade; o cartão avisa.
     let played = 9; try { played = Number(localStorage.getItem('teco.partidas') ?? 0); localStorage.setItem('teco.partidas', String(played + 1)); } catch { /* sem armazenamento */ }
     gentle = played < 2 ? .5 : 1;
-    match = new Match(seed++, stake, RING); round = undefined; last = undefined; resume = null; wiped = sunk = false; sent = took = robbed = 0; balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
+    match = new Match(seed++, stake, RING); round = undefined; last = undefined; resume = null; wiped = sunk = false; sent = took = robbed = 0; left = LIMIT; called = false; clock(0); balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
     handOver('Tira-início: jogue de trás da linha. Começa quem tirar mais do círculo. Se ninguém tirar, quem chegar mais perto.' + (gentle < 1 ? ' Primeiras partidas: a mão treme menos com força demais.' : ''));
   }
   function handOver(text: string) {
@@ -145,12 +147,18 @@ async function run() {
     took += o.taken; robbed += o.stolen;
     if (o.kind === 'inside') return message([(o.stolen ? `Levou ${o.stolen}, mas parou dentro` : 'Parou dentro') + (o.returned ? `: devolve ${o.returned}` : ''), push].filter(Boolean).join('  '), 1900);
     if (o.kind === 'pass') return message(push || (o.bare ? 'O rival não tinha nada para levar' : 'Não tirou nenhuma'), 1500);
-    message([o.taken && `+${o.taken}`, o.stolen && `Levou ${o.stolen} do rival!`, push].filter(Boolean).join('  ') + (o.ready ? '  Mão Firme pronta!' : o.kind === 'again' ? '  Joga de novo' : ''), 1600);
+    message([o.taken && `+${o.taken}`, o.stolen && `Levou ${o.stolen} do rival!`, push].filter(Boolean).join('  ') + (o.ready ? '  Mão Firme pronta!' : o.kind === 'again' && left ? '  Joga de novo' : ''), 1600);
+  }
+  function clock(seconds: number) {
+    if (match.phase === 'play' && phase !== 'menu' && phase !== 'end') left = Math.max(0, left - seconds);
+    const s = Math.ceil(left), text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if ($('clock').textContent !== text) { $('clock').textContent = text; $('clock').classList.toggle('last', s <= 60); }
+    if (!left && !called && phase === 'aim') { called = true; message('Tempo! Último teco', 2200); }
   }
   function advance(o: Outcome) {
-    if (o.kind === 'end') {
+    const over = !left && match.phase === 'play'; if (over) match.close();
+    if (over || o.kind === 'end') {
       phase = 'end'; const w = match.winner; $('total').textContent = w < 0 ? 'Empate!' : `${NAMES[w]} ganhou!`; $('end').dataset.player = String(w);
-      $('summary').textContent = `${NAMES[0]}: ${plural(match.total(0))}. ${NAMES[1]}: ${plural(match.total(1))}.`; show('end'); $('again').focus({ preventScroll: true }); return hud();
+      $('summary').textContent = `${NAMES[0]}: ${plural(match.total(0))}. ${NAMES[1]}: ${plural(match.total(1))}.${over ? ' Acabou o tempo.' : ''}`; show('end'); $('again').focus({ preventScroll: true }); return hud();
     }
     turn();
     if (o.kind === 'again') { phase = 'return'; since = performance.now(); return hud(); }
@@ -307,7 +315,7 @@ async function run() {
   /** Resolução conforme o ritmo do último teco. Só muda entre jogadas: realocar a imagem no meio do movimento dá engasgo. */
   function adapt() { if (frames > 40 && (slow > 24 && ratio > .6 || slow < 17.5 && ratio < 1)) { ratio = clamp(ratio + (slow > 24 ? -.14 : .07), .6, 1); resize(); } frames = 0; }
   function frame(now: number) {
-    const dt = Math.min(.08, (now - before) / 1000); before = now; build(); update(now, dt); place(now, dt);
+    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); update(now, dt); place(now, dt);
     if (dirty) {
       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
       renderer.render(scene, camera);

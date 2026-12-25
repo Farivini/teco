@@ -137,3 +137,14 @@ test('rua: roubou e depois errou: o cartão conta ao outro o que ele perdeu; riv
   await setup(false); await shoot(5); await expect(page.locator('#message')).toHaveText('O rival não tinha nada para levar', { timeout: 60_000 });
   await expect(page.locator('#why')).toContainText('Jogador 1 não tirou nenhuma.', { timeout: 60_000 }); expect(errors).toEqual([]); await page.close();
 });
+test('rua: acabou o tempo, o teco da vez é o último e ganha quem tem mais; o menu segura o relógio', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug&tempo=6'), s = state(page), clock = page.locator('#clock');
+  await page.locator('[data-stake="3"]').tap(); await page.locator('#go').tap(); await expect(s).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 }); await page.waitForTimeout(1500); await expect(clock).toHaveText('0:06'); // no tira-início não corre
+  await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; match.phase = 'play'; match.who = 0; Object.assign(match.marbles.find((m: any) => m.place === 'bag' && m.holder === 1), { holder: 0 }); match.rest[0] = { x: 70, z: -60 }; turn(); });
+  await expect(clock).not.toHaveText('0:06'); await page.locator('#reset').tap(); const held = await clock.textContent(); await page.waitForTimeout(1500); await expect(clock).toHaveText(held!); await page.locator('#resume').tap();
+  await expect(page.locator('#message')).toHaveText('Tempo! Último teco', { timeout: 20_000 }); await expect(clock).toHaveText('0:00'); await expect(s).toHaveAttribute('data-phase', 'aim');
+  for (let i = 0; i < 45; i++) await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowUp'); await page.keyboard.press(' ');
+  await expect(page.locator('#end')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#total')).toHaveText('Jogador 1 ganhou!'); await expect(page.locator('#summary')).toContainText('Acabou o tempo.');
+  await page.locator('#again').tap(); await expect(clock).toHaveText('0:06'); expect(errors).toEqual([]); await page.close();
+});

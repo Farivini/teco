@@ -39,7 +39,7 @@ test('chance a mais: não ajuda a tirar a última de quem perderia com isso; con
   const rival = facing(m, m.rest[1]!), at = (e: number) => m.aid(rival + e * DEG, .4); assert.ok([-3, -2.7, -2.4, 2.4, 2.7, 3].some(e => at(e))); assert.ok([-6, -4, 4, 6].every(e => !at(e)));
 });
 test('chance a mais: nem sempre, e o sorteio depende só da semente e do número do teco', () => {
-  const m = staged([1, 2], AID), e = MISSES.find((_, i) => tries(staged([1, 2]))[i])!, angle = facing(m, m.inRing[0]) + e * DEG; let helped = 0; const N = 300;
+  const m = staged([1, 2], { ...AID, on: true }), e = MISSES.find((_, i) => tries(staged([1, 2]))[i])!, angle = facing(m, m.inRing[0]) + e * DEG; let helped = 0; const N = 300;
   for (let i = 0; i < N; i++) { Object.assign(m, { seed: 17 + i * 31 }); if (m.aid(angle, .55)) helped++; } console.log({ ajudou: helped, de: N });
   assert.ok(AID.chance < 1 && Math.abs(helped / N - AID.chance) < .09); assert.equal(m.aid(angle, .55), m.aid(angle, .55));
 });
