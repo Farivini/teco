@@ -246,6 +246,8 @@ async function run() {
   document.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach(b => b.onclick = () => { hold(b.dataset.hold!); b.blur(); });
   $('toRival').onclick = () => { const r = match.rest[1 - match.who]; if (r) turnTo(facing(r)); }; $('toRing').onclick = () => turnTo(facing(RING));
   const assist = () => $('help').setAttribute('aria-pressed', String(help)); assist();
+  const rules = (open: boolean) => { $('rulebook').hidden = !open; $('rules').setAttribute('aria-expanded', String(open)); $('rules').textContent = open ? 'Fechar regras' : 'Ver regras'; if (open) $('rules').scrollIntoView({ block: 'start' }); };
+  $('rules').onclick = () => rules(!!$('rulebook').hidden);
   $('help').onclick = () => { help = !help; assist(); try { localStorage.setItem('teco.ajuda', help ? '1' : '0'); } catch { /* sem armazenamento */ } };
   $('firm').onclick = () => { if (!match.canFirm || phase !== 'aim') return; firm = !firm; $('firm').blur(); hud(); };
   $('reset').onclick = menu; $('sound').onclick = () => $('sound').setAttribute('aria-pressed', String(sound.toggle()));

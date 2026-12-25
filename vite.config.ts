@@ -1,4 +1,9 @@
+import { gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
+import { carving, parcel } from './src/street/hand.ts';
+import { pack } from './src/street/packed.ts';
+/** Malha da mão no celular, igual à de `main.ts`. No computador ela é mais fina e continua sendo esculpida na hora, que lá é rápido. */
+const GRAIN = .18;
 /**
  * O Rapier traz a física embutida como texto dentro do JavaScript. No build ela sai como arquivo próprio, com os mesmos bytes:
  * fica 35% menor na rede, o navegador compila enquanto baixa e o resto do jogo começa sem esperar por ela.
@@ -12,14 +17,21 @@ function physicsApart(): Plugin {
     } },
     // o navegador pede a física e as mãos junto com a página, e não só depois de ler o código
     transformIndexHtml: { order: 'post', handler(_, { bundle, path }) {
-      if (!path.endsWith('rua.html')) return; const files = Object.keys(bundle ?? {}), wasm = files.find(f => f.endsWith('.wasm')), hands = files.find(f => /sculptor-.*\.js$/.test(f));
-      if (!wasm || !hands) throw new Error('rua.html: não achei a física ou a oficina das mãos no build.');
+      if (!path.endsWith('rua.html')) return; const files = Object.keys(bundle ?? {}), wasm = files.find(f => f.endsWith('.wasm')), hands = files.find(f => /sculptor-.*\.js$/.test(f)), ready = Object.fromEntries((['reto', 'volta', 'curva'] as const).map(g => [g, '/' + files.find(f => f.includes(`mao-${g}-`))]));
+      if (!wasm || !hands || Object.values(ready).includes('/undefined')) throw new Error('rua.html: não achei a física ou a oficina das mãos no build.');
       return [{ tag: 'link', attrs: { rel: 'preload', as: 'fetch', type: 'application/wasm', crossorigin: '', href: '/' + wasm }, injectTo: 'head' },
-        { tag: 'script', children: `try{var tecoHands=new Worker('/${hands}',{type:'module'});tecoHands.got=[];tecoHands.onmessage=function(e){tecoHands.got.push(e.data)};tecoHands.onerror=function(){tecoHands.broken=true};tecoHands.postMessage({step:matchMedia('(pointer:coarse)').matches?.18:.14})}catch(e){}`, injectTo: 'head-prepend' }];
+        { tag: 'script', children: `try{var tecoHands=new Worker('/${hands}',{type:'module'});tecoHands.got=[];tecoHands.onmessage=function(e){tecoHands.got.push(e.data)};tecoHands.onerror=function(){tecoHands.broken=true};tecoHands.postMessage(matchMedia('(pointer:coarse)').matches?{step:${GRAIN},files:${JSON.stringify(ready)}}:{step:.14})}catch(e){}`, injectTo: 'head-prepend' }];
     } },
   };
 }
+/** Esculpe as três mãos uma vez, no build, e guarda em arquivo já comprimido. */
+function handsReady(): Plugin {
+  return {
+    name: 'maos-prontas', apply: 'build',
+    buildStart() { for (const grip of ['reto', 'volta', 'curva'] as const) { const work = carving(grip, GRAIN); let next = work.next(); while (!next.done) next = work.next(); this.emitFile({ type: 'asset', name: `mao-${grip}.bin`, source: gzipSync(pack(parcel(grip, next.value)), { level: 9 }) }); } },
+  };
+}
 export default defineConfig({
-  plugins: [physicsApart()], worker: { format: 'es' },
+  plugins: [physicsApart(), handsReady()], worker: { format: 'es' },
   build: { rolldownOptions: { input: { main: 'index.html', hand: 'hand.html', rua: 'rua.html' } } },
 });

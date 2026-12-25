@@ -27,6 +27,9 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }
     const page = await browser.newPage({ viewport, hasTouch: true, isMobile: true }), errors = await open(page), state = page.locator('#loading');
     // O cartão de abertura cabe na tela, com botões de tamanho tocável.
     const card = (await page.locator('#menu').boundingBox())!; expect(card.y).toBeGreaterThanOrEqual(0); expect(card.y + card.height).toBeLessThanOrEqual(viewport.height);
+    // O menu só diz o objetivo; as regras abrem no botão, e a última linha tem de dar para ler
+    const rules = page.locator('#rules'), book = page.locator('#rulebook'); await expect(page.locator('#menu p')).toHaveText('Tire as bolinhas do círculo. Quem tirar mais, ganha.'); await expect(book).toBeHidden(); await rules.tap(); await expect(book).toBeVisible(); await expect(rules).toHaveAttribute('aria-expanded', 'true');
+    await book.locator('li').last().scrollIntoViewIfNeeded(); await expect(book.locator('li').last()).toBeInViewport({ ratio: 1 }); await rules.tap(); await expect(book).toBeHidden();
     for (const b of await page.locator('[data-stake]').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await page.locator('[data-stake="4"]').tap(); await pick(page);
     await expect(page.locator('#t0')).toHaveText('3'); await expect(state).toHaveAttribute('data-ring', '8');

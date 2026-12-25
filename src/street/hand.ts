@@ -598,11 +598,10 @@ function unpack({ index, attributes, morphs }: Packed) {
   for (const [name, list] of morphs) { g.morphAttributes[name as 'position' | 'normal'] = list.map(a => new THREE.BufferAttribute(a, 3)); g.morphTargetsRelative = true; } return g;
 }
 export type Parcel = ReturnType<typeof parcel>;
-/** Embala os números de uma mão, sem copiar nada na entrega: `loads` diz o que transferir. */
+/** Embala os números de uma mão. */
 export const carving = (grip: Grip, step: number) => carve(modelOf(grip), step);
 export function parcel(grip: Grip, { geometry, rough, nails }: Carved) {
-  const parts = [geometry, rough, ...nails.map(n => n.geometry)].map(pack);
-  const loads = [...new Set(parts.flatMap(p => [p.index, ...p.attributes.map(a => a[1]), ...p.morphs.flatMap(m => m[1])].map(a => a.buffer as ArrayBuffer)))]; return { grip, parts, loads };
+  return { grip, parts: [geometry, rough, ...nails.map(n => n.geometry)].map(pack) };
 }
 
 type Built = { group: THREE.Group; model: Model; bones: THREE.Bone[]; skin: THREE.SkinnedMesh; caster: THREE.SkinnedMesh; nails: THREE.SkinnedMesh[] };

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { loads, pack, unpack } from '../src/street/packed.ts';
 import { carving, gripCenter, parcel, shooterRadius, StreetHand } from '../src/street/hand.ts';
 
 const hand = new StreetHand(new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), .165), g = hand.skin.geometry, positions = g.getAttribute('position');
@@ -42,8 +43,18 @@ for (const grip of ['volta', 'curva'] as const) test(`pegada ${grip}: montada ao
 });
 test('mão esculpida fora da linha principal: idêntica à montada aqui, mesmo depois da viagem', () => {
   const work = carving('reto', .165); let next = work.next(); while (!next.done) next = work.next(); const sent = parcel('reto', next.value);
-  const far = new StreetHand(new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), .165, false); far.pose(.5, 0); far.adopt(structuredClone({ grip: sent.grip, parts: sent.parts }, { transfer: sent.loads })); far.pose(0, 0); assert.equal(far.grip, 'reto');
+  const far = new StreetHand(new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), .165, false); far.pose(.5, 0); far.adopt(structuredClone(sent, { transfer: loads(sent) })); far.pose(0, 0); assert.equal(far.grip, 'reto');
   const near = new StreetHand(new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), .165), [a, b] = [far, near].map(h => h.skin.geometry); assert.deepEqual(a.index!.array, b.index!.array);
   for (const name of Object.keys(b.attributes)) assert.deepEqual(a.getAttribute(name).array, b.getAttribute(name).array, name);
   for (const name of ['position', 'normal'] as const) b.morphAttributes[name]!.forEach((m, i) => assert.deepEqual(a.morphAttributes[name]![i].array, m.array, `alvo ${name}`));
+});
+test('mão pronta no arquivo do build: mesma malha, com menos de dois centésimos de milímetro de diferença; arquivo cortado é recusado', () => {
+  const work = carving('volta', .18); let next = work.next(); while (!next.done) next = work.next(); const made = parcel('volta', next.value), bytes = pack(made), read = unpack(bytes); assert.equal(read.grip, 'volta'); assert.equal(read.parts.length, made.parts.length);
+  const worst = (a: ArrayLike<number>, b: ArrayLike<number>) => { assert.equal(a.length, b.length); let most = 0; for (let i = 0; i < a.length; i++) most = Math.max(most, Math.abs(a[i] - b[i])); return most; };
+  made.parts.forEach((p, i) => {
+    const q = read.parts[i]; assert.deepEqual(q.index, p.index); assert.deepEqual(q.attributes.map(a => [a[0], a[2], a[1].constructor]), p.attributes.map(a => [a[0], a[2], a[1].constructor])); assert.deepEqual(q.morphs.map(m => [m[0], m[1].length]), p.morphs.map(m => [m[0], m[1].length]));
+    p.attributes.forEach(([name, a], k) => assert.ok(worst(a, q.attributes[k][1]) <= (name === 'position' ? .002 : name === 'skinIndex' ? 0 : .003), name)); p.morphs.forEach(([name, all], k) => all.forEach((a, t) => assert.ok(worst(a, q.morphs[k][1][t]) < .003, `alvo ${name}`)));
+    const w = q.attributes.find(a => a[0] === 'skinWeight')![1]; for (let v = 0; v < w.length; v += 4) assert.ok(Math.abs(w[v] + w[v + 1] + w[v + 2] + w[v + 3] - 1) < 1e-6);
+  });
+  assert.throws(() => unpack(bytes.subarray(0, bytes.length - 100)));
 });
