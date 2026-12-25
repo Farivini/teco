@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import type { Baked } from './bake.ts';
+import { on } from './fx-keys.ts';
 
 /** Fim de tarde: sol baixo, à esquerda e um pouco à frente do jogador. */
 export const SUN = new THREE.Vector3(-.66, .66, -.36).normalize();
 export const MAX_MARBLES = 16;
 export const shared = {
-  tNoise: { value: null as THREE.Texture | null }, tSkin: { value: null as THREE.Texture | null }, tDapple: { value: null as THREE.Texture | null }, tWrinkle: { value: null as THREE.Texture | null }, tGround: { value: null as THREE.Texture | null },
+  tNoise: { value: null as THREE.Texture | null }, tSkin: { value: null as THREE.Texture | null }, tDapple: { value: null as THREE.Texture | null }, tWrinkle: { value: null as THREE.Texture | null }, tGround: { value: null as THREE.Texture | null }, tCaustic: { value: null as THREE.Texture | null },
   sunDir: { value: SUN },
   marbles: { value: Array.from({ length: MAX_MARBLES }, () => new THREE.Vector4(0, -100, 0, 1)) },
   /** Quantas posições acima estão em uso. */
@@ -19,7 +20,7 @@ export const DAPPLE = /* glsl */`
   /** Fração de sol que atravessa a copa até o ponto p (cm). */
   float dappleAt(vec3 p){vec2 q=p.xz-sunDir.xz*(p.y/sunDir.y),d=normalize(sunDir.xz);q=vec2(dot(q,d),dot(q,vec2(-d.y,d.x)));
     float a=texture2D(tDapple,q/vec2(290.,265.)+vec2(.13,.41)).r,b=texture2D(tDapple,q/vec2(830.,710.)+vec2(.57,.22)).g;
-    return mix(.42,2.15,smoothstep(.12,.90,a*(.62+.55*b)));}
+    ${on('sol') ? 'float s=smoothstep(.12,.86,a*(.62+.55*b));return mix(.40,2.7,s*(.62+.38*s));' : 'return mix(.42,2.15,smoothstep(.12,.90,a*(.62+.55*b)));'}}
 `;
 type Patch = { head?: string; varyingHead?: string; vertex?: string; color?: string; rough?: string; normal?: string; sun?: string; physical?: (chunk: string) => string; output?: string; uniforms?: Record<string, THREE.IUniform>; key: string };
 /** Acrescenta GLSL procedural a um material padrão, mantendo sombras, ambiente e tone mapping do Three.js. */
@@ -40,12 +41,16 @@ export function patch<T extends THREE.Material>(material: T, p: Patch): T {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${p.normal ?? ''}`)
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );\n directLight.color*=${p.sun ?? 'dappleAt(vPos)'};`));
     if (p.physical) f = f.replace('#include <lights_physical_pars_fragment>', p.physical(THREE.ShaderChunk.lights_physical_pars_fragment));
+    if (on('nevoa')) f = f.replace('#include <fog_fragment>', HAZE);
     if (p.output) f = f.replace('#include <opaque_fragment>', `${p.output}\n#include <opaque_fragment>`);
     shader.fragmentShader = 'varying vec3 vRest;varying vec3 vPos;varying vec3 vRestN;uniform sampler2D tNoise;\n' + DAPPLE + BUMP + (p.head ?? '') + '\n' + f;
   };
   material.customProgramCacheKey = () => 'teco-' + p.key;
   return material;
 }
+/** Ar com poeira: mais denso rente ao chão e dourado para o lado do sol. Entra no lugar da neblina lisa, sem passada extra. */
+const HAZE = /* glsl */`{vec3 ray=vPos-cameraPosition;float d=length(ray);if(d>170.){float k=max(0.,dot(ray/d,normalize(vec3(sunDir.x,.22,sunDir.z))));
+    float f=(1.-exp(-(d-170.)*.00017))*exp(-max(0.,vPos.y)*.0022);gl_FragColor.rgb=mix(gl_FragColor.rgb,mix(vec3(.80,.64,.49),vec3(1.,.83,.56),k*k),f*(.55+.45*k*k));}}`;
 const BUMP = /* glsl */`
   vec3 bumpBy(vec3 n,vec3 viewPos,float h){vec3 sx=dFdx(viewPos),sy=dFdy(viewPos),a=cross(sy,n),b=cross(n,sx);float d=dot(sx,a);return normalize(max(abs(d),1e-9)*n-sign(d)*(dFdx(h)*a+dFdy(h)*b));}
 `;

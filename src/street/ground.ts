@@ -3,18 +3,22 @@ import { GROUND_TILE } from './bake.ts';
 import { ARENA, CELL, CURB, height, LINE, RING, slope, STONE_SCALE, STONES } from './field.ts';
 import { DAPPLE, MAX_MARBLES, patch, shared, SUN } from './light.ts';
 import { LEAVES } from './scenery.ts';
+import { CAUSTIC } from './fx.ts';
+import { on } from './fx-keys.ts';
 
 /** Sombra, luz focada pelo vidro e contato das burquinhas, calculados analiticamente no chão. */
-const MARBLES = /* glsl */`
+const MARBLES = /* glsl */`${on('caustica') ? CAUSTIC : ''}
   uniform vec4 marbles[${MAX_MARBLES}];uniform vec3 glass[${MAX_MARBLES}];uniform int marbleCount;
   vec3 marbleSun(vec3 p){vec3 c=vec3(1.);for(int i=0;i<${MAX_MARBLES};i++){if(i>=marbleCount)break;vec4 m=marbles[i];vec3 d=m.xyz-p;float t=dot(d,sunDir);if(t<-m.w||dot(d,d)>m.w*m.w*30.)continue;
       vec3 off=d-sunDir*t;float l=length(off)/m.w,soft=.10+.045*max(0.,t)/m.w;float s=1.-smoothstep(1.-soft,1.+soft,l);
-      // foco: mancha brilhante e colorida dentro da sombra
+${on('caustica') ? `      if(s<=0.)continue;float lens=causticAt((p.xz-m.xz)/m.w,max(0.,m.y-m.w-p.y)/m.w);
+      // a terra come o azul e o verde: compensa em parte, e só o miolo da mancha clareia
+      c=mix(c,vec3(.03)+lens*(glass[i]+.02)*vec3(1.6,2.6,4.6)+vec3(.10,.085,.06)*lens*smoothstep(1.,7.,lens),s);}return c;}` : `      // foco: mancha brilhante e colorida dentro da sombra
       vec2 q=(p.xz-m.xz)/m.w+sunDir.xz/length(sunDir.xz)*.95;float along=dot(q,sunDir.xz/length(sunDir.xz)),across=dot(q,vec2(-sunDir.z,sunDir.x)/length(sunDir.xz));
       float hot=exp(-(along*along*7.+across*across*16.)),wide=exp(-(along*along*2.2+across*across*4.5));
       float arc=exp(-pow((l-.62)/.10,2.))*.18;
       vec3 focus=glass[i]*(hot*4.2+wide*.60+arc)+vec3(1.,.9,.7)*pow(hot,3.)*2.2;
-      c=mix(c,vec3(.03)+focus,s);}return c;}
+      c=mix(c,vec3(.03)+focus,s);}return c;}`}
   float marbleContact(vec3 p){float a=1.;for(int i=0;i<${MAX_MARBLES};i++){if(i>=marbleCount)break;vec4 m=marbles[i];float h=max(0.,m.y-m.w-p.y)/m.w,l=length(p.xz-m.xz)/m.w;a*=1.-.72*exp(-l*l*3.2)*exp(-h*2.5);}return a;}
 `;
 /** Área cercada pelo meio-fio e a sombra que ele faz no chão. */

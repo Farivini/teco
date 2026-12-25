@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { patch } from './light.ts';
+import { on } from './fx-keys.ts';
 
 /**
  * Pele: sol com passagem luz/sombra avermelhada, dois brilhos quebrados pelos poros, cor por zonas do corpo e terra grudada.
@@ -22,7 +23,7 @@ const direct = (body: string) => (chunk: string) => {
 export function skinMaterial(uniforms: SkinUniforms) {
   const material = absent(new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .5, metalness: 0, specularIntensity: 1, ior: 1.42 }));
   patch(material, {
-    key: 'skin', uniforms, sun: 'gDapple*mix(.60,1.,smoothstep(-2.6,2.2,vRest.x+.10*vRest.y))',
+    key: 'skin', uniforms, sun: (on('sol') ? 'vec3(.74,.80,.74)*' : '') + 'gDapple*mix(.60,1.,smoothstep(-2.6,2.2,vRest.x+.10*vRest.y))',
     varyingHead: 'attribute float skinAO;attribute float groove;attribute vec3 tint;attribute vec4 detail;varying float vAO;varying float vGroove;varying vec3 vTint;varying vec4 vDetail;\n',
     vertex: 'vAO=skinAO;vGroove=groove;vTint=tint;vDetail=detail;',
     head: FILTER + /* glsl */`varying float vAO;varying float vGroove;varying vec3 vTint;varying vec4 vDetail;

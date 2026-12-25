@@ -353,4 +353,9 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - **Propostas a decidir:** mãos prontas no build (uns 0,8 MB a mais para a primeira, sem espera no Jogar); objetivo do jogo em uma frase no menu e o resto em "Ver regras"; primeira jogada com menos coisa na tela.
 - Relatório, medições e capturas em `scratchpad/inicio/` da sessão.
 
-**Em andamento, com agentes:** cartinhas no início; doze técnicas de imagem que ele listou (ruído procedural, normal, rugosidade, oclusão, sombra suave, luz sob a pele, reflexo plano, cáustica, fresnel, neblina volumétrica, bloom e ACES).
+**Doze técnicas de imagem** (na branch, desligadas; Vinicius escolhe): oito já existiam no jogo (ruído, normal, rugosidade, oclusão, sombra suave, luz sob a pele, fresnel e reflexo no vidro). Chaves em `fx-keys.ts` e `fx.ts`, ligadas pelo endereço: `?fx=sol,caustica,poeira,nevoa` ou `?fx=tudo`. Sem `fx`, a imagem é a de antes.
+- `sol`: luz dourada, manchas mais nítidas e Khronos Neutral no lugar do ACES. `caustica`: a luz que atravessa o vidro pinta o chão. `poeira`: terra levantada no teco. `nevoa`: poeira dourada ao longe.
+- Fora, com motivo: bloom de tela cheia, SSAO, poça com reflexo e neblina volumétrica (peso no celular ou não combinam com a cena).
+- Custo só comparado sem placa de vídeo (até uns 9% com tudo, dentro do ruído); falta celular real. Para chegar mais perto da imagem-alvo faltam cascalho solto e detalhe na mão, não efeito.
+
+**Em andamento, com agente:** cartinhas no início.

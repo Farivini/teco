@@ -14,6 +14,8 @@ import { createScenery } from './scenery.ts';
 import { GRIP, SHOOTER_RADIUS, STAND, prepare, TICK, type Round, EFFECT, type Effect } from './round.ts';
 import { calm, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
+import { causticMap, Dust, LOOK } from './fx.ts';
+import { on } from './fx-keys.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('view'), loading = $('loading'), query = new URLSearchParams(location.search);
@@ -50,13 +52,14 @@ async function run() {
   await nextFrame();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .84;
+  renderer.toneMapping = LOOK.tone; renderer.toneMappingExposure = LOOK.exposure; if (on('caustica')) shared.tCaustic.value = causticMap();
   const scene = new THREE.Scene(), bakeLight = () => { useBaked(bakeAll(renderer, coarse ? 1024 : 2048)); scene.environment = environment(renderer); }; bakeLight(); scene.environmentIntensity = .55; scene.fog = new THREE.FogExp2('#e2b98a', .0003 / TOWN);
-  const sun = new THREE.DirectionalLight('#ffc894', 3.25), shade = 34; sun.castShadow = true;
+  const sun = new THREE.DirectionalLight(LOOK.sun, LOOK.power), shade = 34; sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -shade, right: shade, top: shade, bottom: -shade, near: 1, far: 220 });
   sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048); sun.shadow.normalBias = .06; sun.shadow.bias = -.0004; sun.shadow.radius = 3; scene.add(sun, sun.target, new THREE.HemisphereLight('#ffe6c8', '#8a5636', .16));
   done('ground'); await nextFrame();
   scene.add(createGround(), createScenery(coarse));
+  const dust = on('poeira') ? new Dust() : null; if (dust) scene.add(dust.mesh);
   done('street'); await nextFrame();
   const skin = { fillDir: { value: new THREE.Vector3(-.50, .74, .45).normalize() }, armAxis: { value: ARM_AXIS }, wristAt: { value: WRIST_AT }, fillPower: { value: .25 } };
   const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), grain, false);
@@ -248,7 +251,7 @@ async function run() {
     if (phase === 'charge') { tremor(now); if (tilt) tilt *= Math.exp(-dt * 12); dirty = shadows = true; }
     else if (phase === 'flick') {
       dirty = shadows = true;
-      if (now - since > snapping) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who], lean); sound.flick(power); phase = 'fly'; since = now; acc = 0; hud(); }
+      if (now - since > snapping) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who], lean); sound.flick(power); dust?.flick(standing[match.who], origin.x, height(origin.x, origin.z), origin.z, power, angle); phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'fly' && round) {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
       let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve
@@ -285,6 +288,7 @@ async function run() {
       const grown = clamp((now - since) / 160), live = round;
       match.ids.forEach((id, body) => {
         const { mesh } = balls[id], p = live.position(body), q = live.bodies[body].rotation(); mesh.visible = true; mesh.position.set(p.x, p.y, p.z); mesh.quaternion.set(q.x, q.y, q.z, q.w).multiply(spin[id]);
+        if (phase === 'fly') dust?.watch(id, mesh.position, live.radii[body], height(p.x, p.z), dt);
         mesh.scale.setScalar(body || phase !== 'fly' ? live.radii[body] : shooterRadius + (SHOOTER_RADIUS - shooterRadius) * grown);
       });
     } else {
@@ -329,7 +333,7 @@ async function run() {
   }
   function frame(now: number) {
     if (gone) { before = now; requestAnimationFrame(frame); return; } // sem placa de vídeo a partida espera
-    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); shop.pause(phase === 'charge' || phase === 'flick' || phase === 'fly'); update(now, dt); place(now, dt);
+    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); shop.pause(phase === 'charge' || phase === 'flick' || phase === 'fly'); update(now, dt); place(now, dt); if (dust?.tick(dt)) dirty = true;
     if (dirty) {
       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
       renderer.render(scene, camera);
