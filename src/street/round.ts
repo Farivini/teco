@@ -9,9 +9,10 @@ import { ARENA, CELL, CURB, curbPath, height, solidStones, STONE_SCALE, stoneSha
 export type Vec = { x: number; y: number; z: number };
 export type Ring = { x: number; z: number; radius: number };
 export type Hit = { type: 'glass' | 'dirt'; speed: number } | { type: 'stone'; speed: number } | { type: 'goal'; id: number; count: number };
-export type Target = { x: number; z: number; radius: number };
-/** Força (m/s na menor e na maior carga), freio da terra (m/s²) e peso da jogadeira em relação a uma burquinha igual e quanto o meio-fio devolve. */
-export type Tuning = { slow: number; fast: number; roll: number; heavy: number; curb: number };
+/** heavy, glide: ver Tuning; só a jogadeira rival foge do comum. */
+export type Target = { x: number; z: number; radius: number; heavy?: number; glide?: number };
+/** Força (m/s na menor e na maior carga), freio da terra (m/s²) e peso da jogadeira em relação a uma burquinha igual e quanto o meio-fio devolve. Da jogadeira escolhida (shooters.ts): `glide` multiplica o freio só dela e `effect`, a curva e o recuo. */
+export type Tuning = { slow: number; fast: number; roll: number; heavy: number; curb: number; glide?: number; effect?: number };
 /**
  * Escolhido por varredura (checks/street-balance.test.ts): da linha, entre 55% e 75% rende parecido. Com tudo, a jogadeira passa por
  * cima das burquinhas próximas, bate no meio-fio e volta.
@@ -107,6 +108,8 @@ export class Round {
   /** Bolinhas tocadas diretamente pela jogadeira. */
   readonly touched = new Set<number>();
   count = 0; running = false; ticks = 0;
+  /** Quanto a terra freia cada uma, em relação a uma burquinha comum. */
+  private glide: number[]; private strength: number;
   private quiet: number[] = [];
   private queue = new RAPIER.EventQueue(true);
   private handles = new Map<number, number>();
@@ -118,7 +121,7 @@ export class Round {
   private way = { x: 0, z: -1 };
 
   constructor(start: Vec, shooterRadius: number, targets: Target[], ring: Ring, tuning = TUNING) {
-    this.start = start; this.radii = [shooterRadius, ...targets.map(t => t.radius)]; this.ring = ring; this.tuning = tuning;
+    this.start = start; this.radii = [shooterRadius, ...targets.map(t => t.radius)]; this.ring = ring; this.tuning = tuning; this.glide = [tuning.glide ?? 1, ...targets.map(t => t.glide ?? 1)]; this.strength = tuning.effect ?? 1;
     ({ world: this.world, hard: this.hard } = street(tuning.curb));
     const make = (p: Vec, r: number, mass: number) => {
       const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x / CM, p.y / CM, p.z / CM).setCcdEnabled(true));
@@ -127,7 +130,7 @@ export class Round {
     };
     const cfg = this.world.integrationParameters; cfg.numSolverIterations = 6; cfg.maxCcdSubsteps = 4;
     make(start, shooterRadius, GLASS * shooterRadius ** 3 * tuning.heavy);
-    for (const t of targets) make({ x: t.x, y: height(t.x, t.z) + t.radius, z: t.z }, t.radius, GLASS * t.radius ** 3);
+    for (const t of targets) make({ x: t.x, y: height(t.x, t.z) + t.radius, z: t.z }, t.radius, GLASS * t.radius ** 3 * (t.heavy ?? 1));
     this.world.step(); // registra os colisores antes de adormecer os alvos
     this.bodies[0].setEnabled(false); for (const b of this.bodies.slice(1)) b.sleep();
   }
@@ -159,10 +162,10 @@ export class Round {
       const p = b.translation(), v = b.linvel(), w = b.angvel(), s = Math.hypot(v.x, v.z);
       this.speeds[i] = Math.hypot(v.x, v.y, v.z) / M;
       if (!i && this.live && this.effect !== 'volta' && s > .3 * M) { // curva: a direção gira conforme o caminho andado
-        const turn = EFFECT.bend * s * CM * TICK * (this.effect === 'direita' ? 1 : -1), c = 1 - turn * turn / 2, n = turn; [v.x, v.z] = [v.x * c - v.z * n, v.x * n + v.z * c]; b.setLinvel(v, true);
+        const turn = EFFECT.bend * this.strength * s * CM * TICK * (this.effect === 'direita' ? 1 : -1), c = 1 - turn * turn / 2, n = turn; [v.x, v.z] = [v.x * c - v.z * n, v.x * n + v.z * c]; b.setLinvel(v, true);
       }
       if (p.y - this.floor(i, p) < .015 && s > 1e-4) { // resistência da terra ao rolamento
-        const k = Math.max(0, 1 - this.tuning.roll * M * TICK / s);
+        const k = Math.max(0, 1 - this.tuning.roll * this.glide[i] * M * TICK / s);
         b.setLinvel({ x: v.x * k, y: v.y, z: v.z * k }, true); if (i || !this.live || this.effect !== 'volta') b.setAngvel({ x: w.x * k, y: w.y * .995, z: w.z * k }, true);
       }
     });
@@ -195,7 +198,7 @@ export class Round {
   /** Bateu: o efeito acaba. Na `volta`, contra outra burquinha, a jogadeira perde o embalo e recua por onde veio. */
   private strike(glass: boolean) {
     this.live = false; if (this.effect !== 'volta') return; const b = this.bodies[0], c = b.collider(0), v = b.linvel(), r = this.radii[0] / CM; c.setFriction(.3); c.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average); if (!glass) return;
-    const x = v.x * EFFECT.keep - this.way.x * EFFECT.pull * M, z = v.z * EFFECT.keep - this.way.z * EFFECT.pull * M; b.setLinvel({ x, y: Math.min(v.y, 0), z }, true); b.setAngvel({ x: z / r, y: 0, z: -x / r }, true);
+    const pull = EFFECT.pull * this.strength * M, x = v.x * EFFECT.keep - this.way.x * pull, z = v.z * EFFECT.keep - this.way.z * pull; b.setLinvel({ x, y: Math.min(v.y, 0), z }, true); b.setAngvel({ x: z / r, y: 0, z: -x / r }, true);
   }
   /** Direção do meio do círculo: a mira parte daqui e o jogador escolhe o alvo. */
   center(from: Vec) { return Math.atan2(this.ring.x - from.x, from.z - this.ring.z); }

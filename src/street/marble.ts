@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { DAPPLE, SKY, shared } from './light.ts';
 
-export type Glass = { tint: number; ribbon: number; second?: number; clear: number; tilt: number; wave: number; glow: number };
+/** Cada desenho muda a forma, e não só a cor: dá para distinguir em tela pequena e sem ver cor. */
+const KINDS = ['fita', 'lisa', 'olho', 'estrela', 'cafe', 'trancada', 'leite', 'aco'] as const;
+export type Kind = typeof KINDS[number];
+export type Glass = { tint: number; ribbon: number; second?: number; clear: number; tilt: number; wave: number; glow: number; /** desenho: `fita` nas burquinhas comuns; os outros são das jogadeiras */ kind?: Kind };
 /** Vidro traçado por fragmento: refração na entrada e na saída, absorção e fita de cor interna. */
 /** A esfera é unitária; o raio em cm é a escala da malha. */
 const SPHERE = new THREE.SphereGeometry(1, 48, 32);
 export function createMarble(look: Glass) {
-  const material = new THREE.ShaderMaterial({
+  const material = new THREE.ShaderMaterial({ defines: { KIND: KINDS.indexOf(look.kind ?? 'fita') },
     uniforms: { ...shared, radius: { value: 1 }, center: { value: new THREE.Vector3() }, spin: { value: new THREE.Matrix3() },
       tint: { value: new THREE.Color(look.tint) }, ribbon: { value: new THREE.Color(look.ribbon) }, second: { value: new THREE.Color(look.second ?? look.ribbon) }, clear: { value: look.clear }, wave: { value: look.wave } },
     vertexShader: 'varying vec3 vP;void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
@@ -19,10 +22,38 @@ export function createMarble(look: Glass) {
         vec3 soil=vec3(.42,.205,.108)*mix(.30,1.,near)*(.45+.75*dappleAt(vec3(g.x,0.,g.z)))*(.75+.5*texture2D(tNoise,g.xz/14.).b);
         return mix(c,soil,smoothstep(.015,-.015,d.y));}
       // xy: opacidade da fita e mistura das cores
+      #if KIND==0
       vec2 band(vec3 q){float r=length(q),a=atan(q.z,q.x),y=q.y-wave*.62*sin(2.*a-3.1416);float w=.125+.030*cos(a-1.5708);
         float m=smoothstep(w,w-.055,abs(y))*smoothstep(.50,.60,r)*smoothstep(.93,.88,r)*smoothstep(-.30,.12,q.z);return vec2(m,smoothstep(-.05,.05,y));}
+      #elif KIND==1 // vidro liso, com poucas bolhas de ar
+      vec2 band(vec3 q){float m=0.;m=max(m,smoothstep(.075,.05,length(q-vec3(.30,.22,.42))));m=max(m,smoothstep(.055,.035,length(q-vec3(-.38,-.10,.36))));m=max(m,smoothstep(.05,.03,length(q-vec3(.05,-.46,-.30))));m=max(m,smoothstep(.06,.04,length(q-vec3(-.12,.40,-.45))));return vec2(m*.5,0.);}
+      #elif KIND==2 // olho de gato: três lâminas finas cruzadas, em forma de folha
+      vec2 band(vec3 q){float h=q.y/.88,w=.60*max(0.,1.-h*h),l=length(q.xz),a=atan(q.z,q.x)+q.y*.5,d=l*abs(sin(1.5*a+.4))*.667;return vec2(smoothstep(.075,.035,d)*smoothstep(w,w-.06,l),smoothstep(w-.20,w-.08,l));}
+      #elif KIND==3 // carambola: miolo em estrela de cinco pontas, com a quina das pontas mais escura
+      vec2 band(vec3 q){float a=atan(q.z,q.x),l=length(q.xz),t=sqrt(max(0.,1.-q.y*q.y/.60)),r=(.20+.56*pow(.5+.5*cos(5.*a),1.5))*t;return vec2(smoothstep(r,r-.05,l),smoothstep(.62*t,.44*t,l));}
+      #elif KIND==4 // cafezinho: vidro marrom com um fio de leite espalhado
+      vec2 band(vec3 q){float l=length(q.xz),a=atan(q.z,q.x),y=q.y-.30*sin(a+5.*l)-.10*sin(3.*a+2.);float m=smoothstep(.15,.05,abs(y))*smoothstep(.95,.84,length(q));return vec2(m*.8,smoothstep(.02,.10,abs(y)));}
+      #elif KIND==5 // burcão: quatro cordões trançados perto da superfície
+      vec2 band(vec3 q){float r=length(q),a=atan(q.z,q.x)+2.1*q.y,s=abs(sin(2.*a));return vec2(smoothstep(.46,.32,s)*smoothstep(.66,.74,r)*smoothstep(.97,.91,r),step(0.,sin(2.*a+1.5708)));}
+      #else
+      vec2 band(vec3 q){return vec2(0.);}
+      #endif
       void main(){vec3 N=normalize(vP-center),I=normalize(vP-cameraPosition);float c=max(0.,-dot(N,I));
         vec3 R=reflect(I,N);float F=.04+.96*pow(1.-c,5.);
+        #if KIND>=6
+        vec3 q=spin*N;float sun=dappleAt(center),lit=max(0.,dot(N,sunDir)),h=dot(R,sunDir);
+        #if KIND==6 // leitosa: vidro branco opaco com rajas por fora
+        float veio=q.y+.34*sin(q.x*3.1+q.z*2.2)+.16*sin(q.z*5.3+q.x*1.7),raja=smoothstep(.13,.05,abs(fract(veio*1.15+.12)-.5)*(1.+.8*sin(q.x*2.+q.z*3.))),fio=smoothstep(.07,.03,abs(fract(veio*1.15+.42)-.5));
+        vec3 body=mix(mix(tint,ribbon,raja*.9),second,fio*.85);
+        vec3 color=body*(vec3(.34,.33,.36)+vec3(1.15,.98,.78)*(.75*lit+.25*smoothstep(-.6,.8,dot(N,sunDir)))*sun*.8);
+        color=mix(color,world(R,vP)*mix(.35,1.,smoothstep(-.2,.3,R.y)),clamp(F,0.,.9));color+=vec3(1.,.92,.78)*(smoothstep(.985,.997,h)*4.+smoothstep(.90,1.,h)*.25)*min(1.,sun);
+        #else // aço de rolimã: espelho escuro com riscos da pista
+        float risco=smoothstep(.86,.97,abs(sin(q.y*21.+.7*sin(q.x*3.))))*.5;vec3 n=normalize(N+(texture2D(tNoise,q.xy*1.7+q.z).rgb-.5)*.05);R=reflect(I,n);h=dot(R,sunDir);
+        vec3 color=world(R,vP);color=mix(color,vec3(dot(color,vec3(.3,.55,.15))),.72)*mix(tint,vec3(1.),F)*(1.-.45*risco)*1.9;color*=1.-.55*smoothstep(.09,.05,abs(q.y-.1));
+        color+=vec3(1.,.95,.86)*(smoothstep(.97,.995,h)*5.+smoothstep(.80,1.,h)*.5)*min(1.,sun);
+        #endif
+        color*=mix(.35,1.,smoothstep(-1.,-.45,N.y));gl_FragColor=vec4(color,1.);
+        #else
         vec3 T=refract(I,N,1./1.48);float L=-2.*dot(N,T);vec3 light=vec3(0.);float through=1.;
         float jitter=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
         const int STEPS=18;float dl=L/float(STEPS);
@@ -43,6 +74,7 @@ export function createMarble(look: Glass) {
         color+=vec3(.75,.85,1.)*.16*smoothstep(.86,.985,dot(N,normalize(vec3(-.40,.80,.45))));
         color*=mix(.45,1.,smoothstep(-1.,-.45,N.y));
         gl_FragColor=vec4(color,1.);
+        #endif
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

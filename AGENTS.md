@@ -358,4 +358,9 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - Fora, com motivo: bloom de tela cheia, SSAO, poça com reflexo e neblina volumétrica (peso no celular ou não combinam com a cena).
 - Custo só comparado sem placa de vídeo (até uns 9% com tudo, dentro do ruído); falta celular real. Para chegar mais perto da imagem-alvo faltam cascalho solto e detalhe na mão, não efeito.
 
-**Em andamento, com agente:** cartinhas no início.
+**Nick e cartinha no início** (na branch, ainda não na `main`): aposta → nick e jogadeira do Jogador 1 → do Jogador 2 → partida. O nick é opcional, até 12 letras, e fica lembrado no aparelho (`teco.jogadores` no localStorage). "Repetir a última" vai direto; a revanche não pergunta de novo.
+- Arquivos: `shooters.ts` (sete jogadeiras, todas nota 80, e o que cada atributo faz na física), `cards.ts` (tela de uma pessoa só, pronta para o online), `duo.ts` (dois no mesmo celular), `profile.ts`, `art.ts`, `frame.ts`, `cards.css`.
+- `Match` recebe `kit`, a jogadeira de cada um: **para refazer uma partida é preciso semente + aposta + `kit` + `log`.**
+- Os dois podem escolher a mesma; a do segundo sai na cor reserva e com aro claro no placar.
+- Supremas Boitatá, Boca da Noite e Trovoada: trancadas, com fogo azul, nota "??" e "Em breve". Não entram em partida nem mexendo no que está guardado. **A decidir:** como se liberam (sugestão: jogando, sem dinheiro nem sorteio) e se serão mais fortes (sugestão: não).
+- Fraco: nick comprido corta no placar; em 568x320 o menu rola mais. Falta celular real.

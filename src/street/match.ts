@@ -1,10 +1,11 @@
 import { height, lift, LINE } from './field.ts';
-import { dice, drawSize, EFFECT, GRIP, Round, scatter, SHOOTER_RADIUS, STAND, TUNING, type Effect, type Ring, type Target, type Vec } from './round.ts';
+import { dice, drawSize, EFFECT, GRIP, Round, scatter, STAND, TUNING, type Effect, type Ring, type Target, type Vec } from './round.ts';
 import { FIRM, FULL } from './nerve.ts';
+import { density, shooterOf, type Shooter, type ShooterId } from './shooters.ts';
 
 /**
  * Regras da partida, ditadas por Vinicius. Sem dependência de tela.
- * Uma partida é inteiramente definida por semente, aposta e lista de tecos (`log`): quem receber isso vê o mesmo jogo.
+ * Uma partida é inteiramente definida por semente, aposta, jogadeira de cada um (`kit`) e lista de tecos (`log`): quem receber isso vê o mesmo jogo.
  */
 export const BAG = 7;
 export type Marble = { id: number; radius: number; x: number; z: number; place: 'ring' | 'bag'; /** de quem é agora, quando está no saquinho */ holder: number; /** ganha nesta partida */ won: boolean };
@@ -55,8 +56,11 @@ export class Match {
   private haul = 0;
   private random: () => number;
   readonly seed: number; readonly stake: number; readonly ring: Ring; readonly players: number; private readonly help: typeof AID;
+  /** Jogadeira escolhida por cada um. */
+  readonly kit: ShooterId[]; private readonly shooters: Shooter[];
 
-  constructor(seed: number, stake: number, ring: Ring, players = 2, help = AID) {
+  constructor(seed: number, stake: number, ring: Ring, players = 2, help = AID, kit: ShooterId[] = []) {
+    this.shooters = Array.from({ length: players }, (_, p) => shooterOf(kit[p])); this.kit = this.shooters.map(s => s.id);
     this.seed = seed; this.help = help; this.stake = stake; this.ring = ring; this.players = players; this.random = dice(seed);
     this.rest = Array(players).fill(null); this.focus = Array(players).fill(0);
     // O mesmo sorteio de tamanhos para todos: ninguém começa em vantagem.
@@ -68,8 +72,10 @@ export class Match {
   total(player: number) { return this.marbles.filter(m => m.place === 'bag' && m.holder === player).length; }
   get winner() { const t = this.rest.map((_, p) => this.total(p)), best = Math.max(...t), top = t.flatMap((v, p) => v === best ? [p] : []); return top.length === 1 ? top[0] : -1; }
   /** Bolinhas no chão além da jogadeira da vez. */
-  others(): Target[] { return [...this.rivals().map(p => ({ ...this.rest[p]!, radius: SHOOTER_RADIUS })), ...this.inRing.map(({ x, z, radius }) => ({ x, z, radius }))]; }
+  others(): Target[] { return [...this.rivals().map(p => { const b = this.shooters[p].body; return { ...this.rest[p]!, radius: b.radius, heavy: density(b), glide: b.glide }; }), ...this.inRing.map(({ x, z, radius }) => ({ x, z, radius }))]; }
   private rivals() { return this.rest.flatMap((r, p) => r && p !== this.who ? [p] : []); }
+  /** Jogadeira de quem está jogando, ou de `p`. */
+  shooter(p = this.who) { return this.shooters[p]; }
   spot() { return this.rest[this.who] ?? LINE; }
   /** Centro da burquinha na mão, para esta direção de mira. */
   from(angle: number, standing = false): Vec { const { x, z } = this.spot(); return { x, y: GRIP + height(x, z) + (standing ? STAND.hand : lift(x, z, angle, this.others())), z }; }
@@ -82,7 +88,7 @@ export class Match {
     // Tirar burquinha só ajuda quem ainda pode passar o rival tirando; para os outros, esvaziar o círculo apressa a derrota.
     const shot = round4(angle), ring = this.inRing, s = this.spot(), bow = effect === 'direita' ? 1 : effect === 'esquerda' ? -1 : 0, open = mine + ring.length > best, rivals = this.rivals();
     let off = Infinity, span = 0;
-    for (const t of [...(open ? ring : []), ...rivals.map(p => this.rest[p]!)]) { const x = t.x - s.x, z = t.z - s.z, to = Math.atan2(x, -z) - bow * Math.asin(Math.min(.9, EFFECT.bend * Math.hypot(x, z) / 2)) - shot, d = Math.atan2(Math.sin(to), Math.cos(to)); if (Math.abs(d) < Math.abs(off)) { off = d; span = Math.hypot(x, z); } }
+    for (const t of [...(open ? ring : []), ...rivals.map(p => this.rest[p]!)]) { const x = t.x - s.x, z = t.z - s.z, to = Math.atan2(x, -z) - bow * Math.asin(Math.min(.9, EFFECT.bend * this.shooter().body.effect * Math.hypot(x, z) / 2)) - shot, d = Math.atan2(Math.sin(to), Math.cos(to)); if (Math.abs(d) < Math.abs(off)) { off = d; span = Math.hypot(x, z); } }
     if (Math.abs(off) > near * DEG) return 0;
     // Experimenta o teco como veio e, se der errado, no rumo do alvo e meio caminho para cada lado.
     // O limite de passos (e não de tempo, para dar igual em qualquer aparelho) evita que a conta apareça como uma travada na hora de soltar.
@@ -102,7 +108,7 @@ export class Match {
   /** Refaz um teco do `log` exatamente como foi, sem sortear a ajuda de novo. */
   replay(s: Shot) { return this.fire(s.angle, s.power, s.firm, s.up, s.grip, s.aid ?? 0); }
   private launch(angle: number, power: number, firm: boolean, standing: boolean, effect: Effect) {
-    const from = this.from(angle, standing), r = new Round(from, SHOOTER_RADIUS, this.others(), this.ring, firm ? { ...TUNING, ...FIRM } : TUNING); r.fire(from, angle, power, standing, effect); return r;
+    const body = this.shooter().body, from = this.from(angle, standing), r = new Round(from, body.radius, this.others(), this.ring, { ...TUNING, ...(firm && FIRM), heavy: density(body) * (firm ? FIRM.heavy : TUNING.heavy), glide: body.glide, effect: body.effect }); r.fire(from, angle, power, standing, effect); return r;
   }
   fire(angle: number, power: number, firm = false, standing = false, effect: Effect = 'reto', aid = this.aid(angle, power, firm, standing, effect)) {
     firm &&= this.canFirm; this.firm = firm; if (firm) this.focus[this.who] = 0;
@@ -157,7 +163,7 @@ export class Match {
     return { kind, who, taken: taken.length, stolen, returned, bare: touched && !stolen, sunk: fallen.some(p => p !== who), sent, ready, broke, next: this.who };
   }
   private spread(list: Marble[]) {
-    const fixed: Target[] = [...this.inRing.filter(m => !list.includes(m)), ...this.rest.flatMap(r => r ? [{ ...r, radius: SHOOTER_RADIUS }] : [])];
+    const fixed: Target[] = [...this.inRing.filter(m => !list.includes(m)), ...this.rest.flatMap((r, p) => r ? [{ ...r, radius: this.shooters[p].body.radius }] : [])];
     scatter(this.random, list.map(m => m.radius), this.ring, fixed).forEach((t, i) => { list[i].x = t.x; list[i].z = t.z; });
   }
 }

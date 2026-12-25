@@ -8,10 +8,14 @@ import { createMarble, type Glass } from './marble.ts';
 import { Pull } from './gesture.ts';
 import { ARM_AXIS, type Grip, gripCenter, shooterRadius, StreetHand, WRIST_AT } from './hand.ts';
 import { height, RING, TOWN } from './field.ts';
-import { BAG, Match, type Outcome } from './match.ts';
+import { AID, BAG, Match, type Outcome } from './match.ts';
+import { outfits } from './shooters.ts';
+import { createPicker } from './cards.ts';
+import { duo } from './duo.ts';
+import { namesOf, recall, remember, STARTERS, type Profile } from './profile.ts';
 import { nailMaterial, skinMaterial } from './skin.ts';
 import { createScenery } from './scenery.ts';
-import { GRIP, SHOOTER_RADIUS, STAND, prepare, TICK, type Round, EFFECT, type Effect } from './round.ts';
+import { GRIP, STAND, prepare, TICK, type Round, EFFECT, type Effect } from './round.ts';
 import { calm, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
 import { causticMap, Dust, LOOK } from './fx.ts';
@@ -19,11 +23,7 @@ import { on } from './fx-keys.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('view'), loading = $('loading'), query = new URLSearchParams(location.search);
-const PLAYERS: Glass[] = [
-  { tint: 0x3fbba6, ribbon: 0xf6eeb8, clear: .85, tilt: 1.25, wave: .42, glow: .8 },
-  { tint: 0xf06a2a, ribbon: 0xfff2cf, second: 0x7a1f10, clear: .70, tilt: 1.05, wave: .40, glow: .9 },
-];
-const NAMES = ['Jogador 1', 'Jogador 2'];
+const PLAYERS = 2;
 const LOOKS: Glass[] = [
   { tint: 0xffc61a, ribbon: 0xd42408, clear: .62, tilt: .95, wave: .34, glow: 1 },
   { tint: 0x1f9420, ribbon: 0xf3efd2, clear: .95, tilt: -.12, wave: .42, glow: .9 },
@@ -65,8 +65,9 @@ async function run() {
   const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), grain, false);
   /** Suporte: mão e câmera giram em torno do ponto de contato da burquinha. */
   const rig = new THREE.Group(), wrist = new THREE.Group(); hand.root.position.set(-gripCenter.x, 0, -gripCenter.z); wrist.add(hand.root); rig.add(wrist); scene.add(rig);
+  let people: Profile[] = recall()?.people ?? STARTERS, NAMES = namesOf(people); const kit = () => people.map(p => p.shooter);
   /** Uma malha por jogadeira e depois uma por burquinha, na mesma numeração de `Match.ids`. */
-  const balls = [...PLAYERS, ...Array.from({ length: BAG * PLAYERS.length }, (_, i) => LOOKS[(i + 3 * Math.floor(i / BAG)) % LOOKS.length])].map(createMarble); balls.forEach(m => scene.add(m.mesh));
+  const balls = [...outfits(kit()).map(o => o.look), ...Array.from({ length: BAG * PLAYERS }, (_, i) => LOOKS[(i + 3 * Math.floor(i / BAG)) % LOOKS.length])].map(createMarble); balls.forEach(m => scene.add(m.mesh));
   const dots = Array.from({ length: 4 }, (_, i) => { const m = new THREE.Mesh(new THREE.CircleGeometry(.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3cf', transparent: true, opacity: i ? .96 : .6, toneMapped: false, fog: false, depthWrite: false })); scene.add(m); return m; });
   const camera = new THREE.PerspectiveCamera(FOV.landscape, 1, 2, 60000);
   // A placa de vídeo compila tudo de uma vez, em segundo plano se o aparelho deixar; a pele entra por uma malha de mentira
@@ -77,12 +78,12 @@ async function run() {
 
   /** aim…flick: na mão; fly: rolando; rest: parou; result: mostra o que aconteceu; pass: passa o celular; return: a mão volta. */
   type Phase = 'menu' | 'pass' | 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'result' | 'return' | 'end';
-  let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9), match = new Match(seed, 3, RING), round: Round | undefined, last: Outcome | undefined;
+  let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9), match = new Match(seed, 3, RING, 2, AID, kit()), round: Round | undefined, last: Outcome | undefined;
   let phase: Phase = 'menu', resume: Phase | null = null, origin = { x: 0, y: 0, z: 0 };
   /** `angle` é onde o jogador mira; `shake` é o tremor somado agora. O teco sai na soma dos dois. */
   let shake = 0, firm = false, gentle = 1; /** ver AID em match.ts; calculado durante o estalo do dedão */ let lean = 0;
   /** Postura escolhida por cada um, e a transição entre elas: 0 agachado, 1 de pé. */
-  const standing = PLAYERS.map(() => false), held: Effect[] = PLAYERS.map(() => 'reto'); let tip = ''; let tall = 0, tilt = 0, focus = 0, swing: { from: number; to: number; at: number } | null = null;
+  const standing = [false, false], held: Effect[] = ['reto', 'reto']; let tip = ''; let tall = 0, tilt = 0, focus = 0, swing: { from: number; to: number; at: number } | null = null;
   /** Dedo na tela: girando o corpo ou puxando a mão. `cock` é quanto o dedão está armado. */
   let mode: 'look' | 'pull' = 'look', finger: Pull | undefined, cock = 0, notch = 0, snapping = 55;
   let help = false; try { help = localStorage.getItem('teco.ajuda') === '1'; } catch { /* sem armazenamento */ }
@@ -133,18 +134,35 @@ async function run() {
     if (phase !== 'aim') return; const now = held[match.who], next: Effect = name === 'curva' ? now === 'direita' ? 'esquerda' : 'direita' : name === 'volta' ? 'volta' : 'reto'; held[match.who] = next; hand.hold(gripOf(next)); shadows = true;
     tip = next === 'reto' ? 'Reto: segue em frente' : next === 'volta' ? 'Volta: bate e recua, perto do alvo' : `Curva para a ${next} · toque de novo: outro lado`; hud();
   }
+  const picker = createPicker(renderer);
+  /** Nome e cor de cada um no placar. */
+  function paint() {
+    outfits(kit()).forEach(({ ink }, p) => document.body.style.setProperty(`--p${p}`, ink)); document.querySelectorAll<HTMLElement>('#points .who').forEach((e, p) => { e.textContent = NAMES[p]; }); document.querySelectorAll('#points .ball').forEach((e, p) => e.setAttribute('aria-label', NAMES[p]));
+  }
+  /** Quem joga agora. A bolinha nova compila com o cartão da vez na frente, e só então a velha sai: assim o que as duas têm em comum não é refeito. */
+  function dress(list: Profile[]) {
+    const before = outfits(kit()); people = list; NAMES = namesOf(people); paint();
+    outfits(kit()).forEach(({ look }, p) => { if (look === before[p].look) return; const old = balls[p].mesh; balls[p] = createMarble(look); scene.add(balls[p].mesh); void renderer.compileAsync(balls[p].mesh, camera, scene).then(() => (old.material as THREE.Material).dispose()); scene.remove(old); });
+  }
+  /** Aposta escolhida: cada um põe o nick e pega a cartinha, e a partida começa. Voltar no primeiro devolve ao menu, sem perder a partida em andamento. */
+  async function choose(stake: number) {
+    if (picker.open) return; sound.wake(); renderer.render(scene, camera); picker.show(); const list = await duo(picker, recall()?.people ?? people); picker.hide(); dirty = shadows = true; if (list) begin(stake, list);
+  }
+  function begin(stake: number, list: Profile[]) { dress(list); remember({ people, stake }); again(); start(stake); }
+  /** O atalho do menu: a mesma aposta, os mesmos nicks e as mesmas jogadeiras da última partida deste aparelho. Com uma partida parada, o lugar é do Continuar. */
+  function again() { const last = recall(); $('last').hidden = !last || !!resume; if (last) { const [a, b] = namesOf(last.people); $('last').querySelector('small')!.textContent = `${a} e ${b}, ${last.stake} cada`; } }
   function start(stake: number) {
     // Nas duas primeiras partidas do aparelho a mão treme pela metade; o cartão avisa.
     let played = 9; try { played = Number(localStorage.getItem('teco.partidas') ?? 0); localStorage.setItem('teco.partidas', String(played + 1)); } catch { /* sem armazenamento */ }
     gentle = played < 2 ? .5 : 1;
-    match = new Match(seed++, stake, RING); round = undefined; last = undefined; resume = null; wiped = sunk = false; sent = took = robbed = 0; left = LIMIT; called = false; clock(0); balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
+    match = new Match(seed++, stake, RING, 2, AID, kit()); round = undefined; last = undefined; resume = null; wiped = sunk = false; sent = took = robbed = 0; left = LIMIT; called = false; clock(0); balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
     handOver('Tira-início: jogue de trás da linha. Começa quem tirar mais do círculo. Se ninguém tirar, quem chegar mais perto.' + (gentle < 1 ? ' Primeiras partidas: a mão treme menos com força demais.' : ''));
   }
   function handOver(text: string) {
     phase = 'pass'; $('who').textContent = NAMES[match.who]; $('pass').dataset.player = String(match.who); $('why').textContent = text; show('pass'); $('go').focus({ preventScroll: true }); hud();
   }
   function menu() {
-    if (!['aim', 'pass', 'end'].includes(phase)) return; resume = phase === 'end' ? null : phase; phase = 'menu'; $('resume').hidden = !resume; show('menu'); hud();
+    if (!['aim', 'pass', 'end'].includes(phase)) return; resume = phase === 'end' ? null : phase; phase = 'menu'; $('resume').hidden = !resume; again(); show('menu'); hud();
   }
   /** O rival perdeu a barra durante esta vez: ele fica sabendo ao receber o celular. */
   let wiped = false, sunk = false, sent = 0;
@@ -200,7 +218,7 @@ async function run() {
     power = finger.power; cock = finger.cock; angle = pressAngle - finger.side * FINE;
     if (go) shoot(); else if (up) cancel(); else { coach(); raise(); gauge(); click(); } dirty = true;
   }
-  function tremor(now: number) { shake = firm ? 0 : sway(power, (now - press) / 1000, gentle, standing[match.who]); raise(); }
+  function tremor(now: number) { shake = firm ? 0 : sway(power, (now - press) / 1000, gentle, standing[match.who]) * match.shooter().body.sway; raise(); }
   function shoot() { since = performance.now(); tremor(since); lean = match.aid(angle + shake, power, firm, standing[match.who], held[match.who]); snapping = finger?.pushing ? 16 : 55; phase = 'flick'; gauge(); hud(); }
   const cancel = () => { pointer = null; if (phase === 'charge') { phase = 'aim'; shake = 0; raise(); power = 0; gauge(); hud(); shadows = true; } };
   canvas.addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; pointer = e.pointerId; canvas.setPointerCapture(pointer); if (onHand(e.clientX, e.clientY)) grab(e); else { mode = 'look'; swing = null; downX = e.clientX; downY = e.clientY; } });
@@ -231,14 +249,15 @@ async function run() {
   $('help').onclick = () => { help = !help; assist(); try { localStorage.setItem('teco.ajuda', help ? '1' : '0'); } catch { /* sem armazenamento */ } };
   $('firm').onclick = () => { if (!match.canFirm || phase !== 'aim') return; firm = !firm; $('firm').blur(); hud(); };
   $('reset').onclick = menu; $('sound').onclick = () => $('sound').setAttribute('aria-pressed', String(sound.toggle()));
-  document.querySelectorAll<HTMLButtonElement>('[data-stake]').forEach(b => b.onclick = () => start(Number(b.dataset.stake)));
+  document.querySelectorAll<HTMLButtonElement>('[data-stake]').forEach(b => b.onclick = () => void choose(Number(b.dataset.stake)));
+  $('last').onclick = () => { const last = recall(); if (last && !picker.open) begin(last.stake, last.people); };
   $('go').onclick = () => { if (phase !== 'pass') return; (document.activeElement as HTMLElement | null)?.blur(); show(null); phase = 'return'; since = performance.now(); hud(); };
   $('resume').onclick = () => { if (!resume) return; phase = resume; resume = null; (document.activeElement as HTMLElement | null)?.blur(); show(phase === 'pass' ? 'pass' : null); shadows = true; hud(); };
   $('again').onclick = () => start(match.stake); $('change').onclick = menu;
   addEventListener('resize', resize); addEventListener('visibilitychange', () => { if (document.hidden) sound.rolling(0); });
   // O celular pode tirar a placa de vídeo de uma aba que ficou no fundo. Ao devolver, só as texturas geradas nela precisam ser refeitas: a partida continua.
   let gone = 0; canvas.addEventListener('webglcontextlost', () => { delete loading.dataset.result; loading.querySelector('span')!.textContent = 'Voltando para a rua…'; gone = window.setTimeout(() => fail('O celular fechou o 3D.'), 6000); });
-  canvas.addEventListener('webglcontextrestored', () => { clearTimeout(gone); gone = 0; try { bakeLight(); warm(); dirty = shadows = true; loading.dataset.result = 'ok'; } catch { location.reload(); } });
+  canvas.addEventListener('webglcontextrestored', () => { clearTimeout(gone); gone = 0; try { bakeLight(); warm(); picker.tick(performance.now(), true); dirty = shadows = true; loading.dataset.result = 'ok'; } catch { location.reload(); } });
 
   /** Giro de cada bolinha quando o teco começou: a simulação parte sempre do zero. */
   const spin = balls.map(() => new THREE.Quaternion());
@@ -255,7 +274,7 @@ async function run() {
     } else if (phase === 'fly' && round) {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
       let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve
-      for (const h of round.hits.splice(0)) if (h.type === 'glass') loud = Math.max(loud, h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (h.type === 'dirt') sound.dirt(h.speed); else if (h.type === 'goal' && match.ids[h.id] >= PLAYERS.length) sound.goal(h.count);
+      for (const h of round.hits.splice(0)) if (h.type === 'glass') loud = Math.max(loud, h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (h.type === 'dirt') sound.dirt(h.speed); else if (h.type === 'goal' && match.ids[h.id] >= PLAYERS) sound.goal(h.count);
       if (loud) sound.glass(loud);
       sound.rolling(round.running ? round.speed(0) : 0);
       if (!round.running && now - since > 700) { phase = 'rest'; since = now; power = 0; gauge(); hud(); }
@@ -289,19 +308,19 @@ async function run() {
       match.ids.forEach((id, body) => {
         const { mesh } = balls[id], p = live.position(body), q = live.bodies[body].rotation(); mesh.visible = true; mesh.position.set(p.x, p.y, p.z); mesh.quaternion.set(q.x, q.y, q.z, q.w).multiply(spin[id]);
         if (phase === 'fly') dust?.watch(id, mesh.position, live.radii[body], height(p.x, p.z), dt);
-        mesh.scale.setScalar(body || phase !== 'fly' ? live.radii[body] : shooterRadius + (SHOOTER_RADIUS - shooterRadius) * grown);
+        mesh.scale.setScalar(body || phase !== 'fly' ? live.radii[body] : shooterRadius + (live.radii[0] - shooterRadius) * grown);
       });
     } else {
       const ground = (id: number, x: number, z: number, r: number) => { const { mesh } = balls[id]; mesh.visible = true; mesh.position.set(x, height(x, z) + r, z); mesh.scale.setScalar(r); };
-      for (const m of match.inRing) ground(PLAYERS.length + m.id, m.x, m.z, m.radius);
-      const held = aiming || phase === 'return'; match.rest.forEach((s, p) => { if (s && !(held && p === match.who)) ground(p, s.x, s.z, SHOOTER_RADIUS); });
+      for (const m of match.inRing) ground(PLAYERS + m.id, m.x, m.z, m.radius);
+      const held = aiming || phase === 'return'; match.rest.forEach((s, p) => { if (s && !(held && p === match.who)) ground(p, s.x, s.z, match.shooter(p).body.radius); });
       if (held) { const { mesh } = balls[match.who]; mesh.visible = true; mesh.position.copy(offset.set(tremble + slide, gripCenter.y, drawn)).applyAxisAngle(up, -angle).add(rig.position); mesh.scale.setScalar(shooterRadius * (phase === 'return' ? Math.max(.001, 1 - travel) : 1)); mesh.quaternion.copy(turned.setFromAxisAngle(up, -angle)); }
     }
     let used = 0; for (const { mesh, glow } of balls) if (mesh.visible) { const p = mesh.position; shared.marbles.value[used].set(p.x, p.y, p.z, mesh.scale.x); shared.glass.value[used++].copy(glow); } shared.marbleCount.value = used;
 
     // Ajuda de mira, desligada por padrão: risco curto à frente da mão e, de pé, onde a burquinha vai cair
     const guide = help && (phase === 'aim' || phase === 'charge'), sin = Math.sin(angle + shake), cos = Math.cos(angle + shake), up2 = standing[match.who], bow = held[match.who] === 'direita' ? 1 : held[match.who] === 'esquerda' ? -1 : 0;
-    dots.forEach((d, i) => { const fall = i === 3, t = fall ? STAND.near + (STAND.far - STAND.near) * power : 6 + i * 5, bent = bow * EFFECT.bend * t * t / 2, x = origin.x + sin * t + cos * bent, z = origin.z - cos * t + sin * bent; d.visible = guide && (fall ? up2 && power > 0 : !up2); if (d.visible) { d.position.set(x, height(x, z) + .16, z); d.scale.setScalar(fall ? 2.6 : .8); } });
+    dots.forEach((d, i) => { const fall = i === 3, t = fall ? STAND.near + (STAND.far - STAND.near) * power : 6 + i * 5, bent = bow * EFFECT.bend * match.shooter().body.effect * t * t / 2, x = origin.x + sin * t + cos * bent, z = origin.z - cos * t + sin * bent; d.visible = guide && (fall ? up2 && power > 0 : !up2); if (d.visible) { d.position.set(x, height(x, z) + .16, z); d.scale.setScalar(fall ? 2.6 : .8); } });
     // Câmera: olho atrás da mão; em voo, acompanha a burquinha de perto
     const want = phase === 'charge' && power ? 1 : 0; if (Math.abs(want - focus) > .002) { focus += (want - focus) * (1 - Math.exp(-dt * 9)); dirty = true; } else focus = want;
     camera.fov = (portrait ? FOV.portrait : FOV.landscape) * mix(1, FOV.focus, focus); camera.updateProjectionMatrix();
@@ -333,6 +352,9 @@ async function run() {
   }
   function frame(now: number) {
     if (gone) { before = now; requestAnimationFrame(frame); return; } // sem placa de vídeo a partida espera
+    if (picker.open) { // as mãos continuam chegando atrás das cartinhas, mas nunca com o dedo arrastando
+      before = now; const missing = toBuild.length; if (!picker.busy) build(); picker.tick(now, missing !== toBuild.length); requestAnimationFrame(frame); return;
+    }
     const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); shop.pause(phase === 'charge' || phase === 'flick' || phase === 'fly'); update(now, dt); place(now, dt); if (dust?.tick(dt)) dirty = true;
     if (dirty) {
       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
@@ -350,8 +372,8 @@ async function run() {
   }
   // Os testes entram direto na mira: com eles tudo chega antes do menu.
   if (query.has('debug')) { await rehearsal; while (!hand.ready('reto')) { build(); await nextFrame(); } }
-  turn(); show('menu'); hud(); resize(); before = performance.now(); place(before, 0); warm(); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
-  done('light'); await nextFrame(); loading.dataset.result = 'ok'; requestAnimationFrame(frame);
+  paint(); again(); turn(); show('menu'); hud(); resize(); before = performance.now(); place(before, 0); warm(); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
+  done('light'); await nextFrame(); loading.dataset.result = 'ok'; requestAnimationFrame(frame); void picker.prepare();
   await rehearsal; while (!hand.ready('reto')) await nextFrame();
   $<HTMLButtonElement>('go').disabled = false; $('go').textContent = 'Jogar';
 }
