@@ -1,5 +1,5 @@
 import { CARD } from './art.ts';
-import { ATTRIBUTES, note, type Shooter, type Suprema } from './shooters.ts';
+import { ATTRIBUTES, note, type Shooter } from './shooters.ts';
 
 /**
  * Moldura da cartinha: desenho próprio do Teco. O recorte é o da bandeirinha de festa junina, com varal no alto da janela; a nota
@@ -18,10 +18,11 @@ const cap = (x: number, y: number, r: number) => { const teeth = 21, at: string[
 let serial = 0;
 const gradient = (id: string, a: string, b: string, c = b) => s('linearGradient', { id, x1: 0, y1: 0, x2: .35, y2: 1 }, s('stop', { offset: 0, 'stop-color': a }), s('stop', { offset: .5, 'stop-color': b }), s('stop', { offset: 1, 'stop-color': c }));
 
-export function frame(card: Shooter | Suprema, ink: string) {
-  const shooter = 'card' in card ? card : null, id = `teco-f${serial++}`, dark = shooter ? mix(ink, '#1a0e06', .72) : '#050a22', paper = shooter ? '#f8edd4' : '#0a1334', text = shooter ? '#2a1a0d' : '#a9c6ff', bar = shooter ? mix(ink, '#3a1c08', .30) : '#2b4aa8';
+/** `locked`: suprema que o nick ainda não liberou, sem número nenhum. */
+export function frame(card: Shooter, ink: string, locked = false) {
+  const shooter = card.wins ? null : card, open = locked ? null : card, id = `teco-f${serial++}`, dark = shooter ? mix(ink, '#1a0e06', .72) : '#050a22', paper = shooter ? '#f8edd4' : '#0a1334', text = shooter ? '#2a1a0d' : '#a9c6ff', bar = shooter ? mix(ink, '#3a1c08', .30) : '#2b4aa8';
   const rim = shooter ? [mix(ink, '#ffffff', .45), ink, mix(ink, '#2a1206', .42)] : ['#8fe4ff', '#2a6bff', '#0a1f7a'];
-  const total = shooter ? String(note(shooter)) : '??', svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': shooter ? `${card.name}, nota ${total}. ${ATTRIBUTES.map(a => `${a.name} ${shooter.card[a.id]}`).join(', ')}.` : `${card.name}, bloqueada. Em breve.` });
+  const total = open ? String(note(open)) : '??', svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': open ? `${card.name}, nota ${total}. ${ATTRIBUTES.map(a => `${a.name} ${open.card[a.id]}`).join(', ')}.` : `${card.name}, bloqueada. Libera com ${card.wins} vitórias.` });
   svg.append(s('defs', {}, gradient(`${id}a`, rim[0], rim[1], rim[2]), gradient(`${id}b`, shooter ? '#ffffff' : '#dff6ff', shooter ? '#cfc6b8' : '#5f9cff', shooter ? '#877c70' : '#1b3aa8')));
   svg.append(s('path', { d: OUT + HOLE, 'fill-rule': 'evenodd', fill: `url(#${id}a)` }));
   // Letreiro pintado à mão, com a sombra do pincel de lado
@@ -36,17 +37,17 @@ export function frame(card: Shooter | Suprema, ink: string) {
   // Papel com os números
   const top = win.y + win.h + 8; svg.append(s('path', { d: `M14 ${top}H${W - 14}V${H - 22}L${W / 2} ${H - 47}L14 ${H - 22}Z`, fill: paper }), s('path', { d: `M19 ${top + 5}H${W - 19}V${H - 31}L${W / 2} ${H - 54}L19 ${H - 31}Z`, fill: 'none', stroke: bar, 'stroke-width': 1.2, opacity: .55 }));
   ATTRIBUTES.forEach((a, i) => {
-    const y = top + 29 + i * 26, v = shooter?.card[a.id], x = 118, long = 116;
+    const y = top + 29 + i * 26, v = open?.card[a.id], x = 118, long = 116;
     svg.append(s('text', { x: 28, y, 'font-size': 20, 'font-weight': 800, fill: text }, a.name), s('rect', { x, y: y - 12, width: long, height: 10, rx: 5, fill: bar, opacity: .24 }));
     if (v !== undefined) svg.append(s('rect', { x, y: y - 12, width: long * (v - 50) / 50, height: 10, rx: 5, fill: bar }));
     svg.append(s('text', { x: W - 27, y: y + 1, 'text-anchor': 'end', 'font-size': 23, 'font-weight': 900, fill: text }, v === undefined ? '??' : String(v)));
   });
-  const nick = s('text', { x: W / 2, y: top + 29 + 4 * 26 - 1, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 900, 'font-style': 'italic', fill: shooter ? mix(ink, '#3a1206', .62) : '#7fb2ff' }, shooter ? '' : 'Em breve'); svg.append(nick);
+  const nick = s('text', { x: W / 2, y: top + 29 + 4 * 26 - 1, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 900, 'font-style': 'italic', fill: shooter ? mix(ink, '#3a1206', .62) : '#7fb2ff' }, open ? '' : `${card.wins} vitórias`); svg.append(nick);
   // Tampinha com a nota
   const x = 234, y = win.y + win.h - 39; svg.append(s('path', { d: cap(x + 2, y + 4, 40), fill: '#000', opacity: .38 }), s('path', { d: cap(x, y, 40), fill: `url(#${id}b)`, stroke: dark, 'stroke-width': 1 }), s('circle', { cx: x, cy: y, r: 33, fill: dark }), s('circle', { cx: x, cy: y, r: 30, fill: 'none', stroke: ink, 'stroke-width': 1.6 }),
     s('text', { x: x - 1, y: y + 11, 'text-anchor': 'middle', 'font-size': 41, 'font-weight': 900, 'font-style': 'italic', 'letter-spacing': -1, fill: shooter ? '#fff6e2' : '#cfeeff' }, total), s('text', { x, y: y + 24, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 800, fill: shooter ? ink : '#7fb2ff' }, 'nota'));
-  if (!shooter) { // cadeado
+  if (!open) { // cadeado
     const g = s('g', { transform: `translate(${win.x + 38} ${win.y + win.h - 38})` }, s('path', { d: 'M-15 0V-13A15 15 0 0 1 15 -13V0', fill: 'none', stroke: '#04081c', 'stroke-width': 13 }), s('path', { d: 'M-15 0V-13A15 15 0 0 1 15 -13V0', fill: 'none', stroke: '#c4dcff', 'stroke-width': 7 }), s('rect', { x: -26, y: -3, width: 52, height: 41, rx: 8, fill: `url(#${id}b)`, stroke: '#04081c', 'stroke-width': 3 }), s('path', { d: 'M0 9a6 6 0 0 1 3.4 11L5 29H-5L-3.4 20A6 6 0 0 1 0 9Z', fill: '#04081c' })); svg.append(g);
   }
-  return { svg, /** Assina a cartinha com o nick. */ sign(name: string) { if (shooter) nick.textContent = name; } };
+  return { svg, /** Assina a cartinha com o nick. */ sign(name: string) { if (open) nick.textContent = name; } };
 }

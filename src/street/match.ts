@@ -1,14 +1,15 @@
-import { height, lift, LINE } from './field.ts';
+import { height, lift, LINE, room, solidStones } from './field.ts';
 import { dice, drawSize, EFFECT, GRIP, Round, scatter, STAND, TUNING, type Effect, type Ring, type Target, type Vec } from './round.ts';
-import { FIRM, FULL } from './nerve.ts';
+import { FIRM, FULL, reach, tire } from './nerve.ts';
 import { density, shooterOf, type Shooter, type ShooterId } from './shooters.ts';
 
 /**
  * Regras da partida, ditadas por Vinicius. Sem dependência de tela.
  * Uma partida é inteiramente definida por semente, aposta, jogadeira de cada um (`kit`) e lista de tecos (`log`): quem receber isso vê o mesmo jogo.
  */
-export const BAG = 7;
-export type Marble = { id: number; radius: number; x: number; z: number; place: 'ring' | 'bag'; /** de quem é agora, quando está no saquinho */ holder: number; /** ganha nesta partida */ won: boolean };
+/** O máximo que cada um põe no círculo. O saquinho de cada um fica fora da partida: ver purse.ts. */
+export const MOST = 7;
+export type Marble = { id: number; radius: number; x: number; z: number; place: 'ring' | 'bag'; /** de quem é agora, quando saiu do círculo */ holder: number; /** ganha nesta partida */ won: boolean };
 /**
  * Chance a mais de quem está perdendo no fim (pedido de Vinicius: no código, sem aparecer na tela e nem sempre).
  *
@@ -35,8 +36,8 @@ export type Outcome = {
   sunk: boolean; sent: number;
   /** Este teco encheu a barra da Mão Firme, ou esvaziou a do rival. */
   ready: boolean; broke: boolean;
-  /** Quem joga em seguida, e quem começa a partida quando o tira-início termina. */
-  next: number; first?: number; /** começou por tirar mais (falso: por chegar mais perto) */ more?: boolean;
+  /** Quem joga em seguida. No tira-início: a quantos cm da borda do círculo parou (negativo: dentro) e, depois do último, quem começa a partida. */
+  next: number; gap?: number; first?: number;
 };
 
 export class Match {
@@ -46,12 +47,16 @@ export class Match {
   readonly rest: ({ x: number; z: number } | null)[];
   /** Barra da Mão Firme de cada um, de 0 a FULL. */
   readonly focus: number[];
+  /** Cansaço da mão de cada um; ver TIRE. */
+  readonly tired: number[];
+  /** Ordem da vez, decidida no tira-início. */
+  turns: number[];
   phase: 'order' | 'play' | 'end' = 'order'; who = 0;
   private firm = false;
   /** O fim da partida já começou, e quem estava atrás nesse momento (-1: ninguém ainda). Ver AID. */
   private late = false; private behind = -1;
   round?: Round; ids: number[] = [];
-  private tries: { taken: number; gap: number }[] = [];
+  private tries: number[] = [];
   /** Quantas burquinhas quem joga ganhou desde que recebeu a vez, do círculo ou do rival. */
   private haul = 0;
   private random: () => number;
@@ -62,14 +67,17 @@ export class Match {
   constructor(seed: number, stake: number, ring: Ring, players = 2, help = AID, kit: ShooterId[] = []) {
     this.shooters = Array.from({ length: players }, (_, p) => shooterOf(kit[p])); this.kit = this.shooters.map(s => s.id);
     this.seed = seed; this.help = help; this.stake = stake; this.ring = ring; this.players = players; this.random = dice(seed);
-    this.rest = Array(players).fill(null); this.focus = Array(players).fill(0);
+    this.rest = Array(players).fill(null); this.focus = Array(players).fill(0); this.tired = Array(players).fill(0); this.turns = this.rest.map((_, p) => p);
     // O mesmo sorteio de tamanhos para todos: ninguém começa em vantagem.
-    const sizes = Array.from({ length: BAG }, () => drawSize(this.random));
-    for (let p = 0; p < players; p++) sizes.forEach((radius, i) => this.marbles.push({ id: this.marbles.length, radius, x: 0, z: 0, place: i < stake ? 'ring' : 'bag', holder: p, won: false }));
+    const sizes = Array.from({ length: stake }, () => drawSize(this.random));
+    for (let p = 0; p < players; p++) sizes.forEach(radius => this.marbles.push({ id: this.marbles.length, radius, x: 0, z: 0, place: 'ring', holder: p, won: false }));
     this.spread(this.inRing);
   }
   get inRing() { return this.marbles.filter(m => m.place === 'ring'); }
+  /** Quantas ganhou nesta partida e ainda tem: é o placar. */
   total(player: number) { return this.marbles.filter(m => m.place === 'bag' && m.holder === player).length; }
+  /** Quanto o saquinho deste jogador muda no fim: o que ganhou, menos o que apostou. O que sobrou no círculo volta para quem pôs. */
+  gain(player: number) { return this.total(player) + this.inRing.filter(m => Math.floor(m.id / this.stake) === player).length - this.stake; }
   get winner() { const t = this.rest.map((_, p) => this.total(p)), best = Math.max(...t), top = t.flatMap((v, p) => v === best ? [p] : []); return top.length === 1 ? top[0] : -1; }
   /** Bolinhas no chão além da jogadeira da vez. */
   others(): Target[] { return [...this.rivals().map(p => { const b = this.shooters[p].body; return { ...this.rest[p]!, radius: b.radius, heavy: density(b), glide: b.glide }; }), ...this.inRing.map(({ x, z, radius }) => ({ x, z, radius }))]; }
@@ -92,7 +100,7 @@ export class Match {
     if (Math.abs(off) > near * DEG) return 0;
     // Experimenta o teco como veio e, se der errado, no rumo do alvo e meio caminho para cada lado.
     // O limite de passos (e não de tempo, para dar igual em qualquer aparelho) evita que a conta apareça como uma travada na hora de soltar.
-    const most = cap * DEG, force = round3(power); firm &&= this.canFirm; let steps = budget;
+    firm &&= this.canFirm; const most = cap * DEG, force = round3(Math.min(power, this.limit(firm))); let steps = budget;
     for (const turn of [0, Math.max(-most, Math.min(most, off)), most / 2, -most / 2].map(round4)) {
       const r = this.launch(shot + turn, force, firm, standing, effect), inside = (i: number) => { const p = r.position(i); return Math.hypot(p.x - this.ring.x, p.z - this.ring.z) <= this.ring.radius; };
       const won = () => rivals.some((p, i) => r.touched.has(i + 1) && this.spoils(p).length) || open && r.out.some((o, i) => o && i > rivals.length);
@@ -105,20 +113,23 @@ export class Match {
     }
     return 0;
   }
+  /** A maior força de quem joga agora. A Mão Firme não sente cansaço. */
+  limit(firm = false) { return firm && this.canFirm ? 1 : reach(this.tired[this.who]); }
   /** Refaz um teco do `log` exatamente como foi, sem sortear a ajuda de novo. */
   replay(s: Shot) { return this.fire(s.angle, s.power, s.firm, s.up, s.grip, s.aid ?? 0); }
   private launch(angle: number, power: number, firm: boolean, standing: boolean, effect: Effect) {
     const body = this.shooter().body, from = this.from(angle, standing), r = new Round(from, body.radius, this.others(), this.ring, { ...TUNING, ...(firm && FIRM), heavy: density(body) * (firm ? FIRM.heavy : TUNING.heavy), glide: body.glide, effect: body.effect }); r.fire(from, angle, power, standing, effect); return r;
   }
   fire(angle: number, power: number, firm = false, standing = false, effect: Effect = 'reto', aid = this.aid(angle, power, firm, standing, effect)) {
-    firm &&= this.canFirm; this.firm = firm; if (firm) this.focus[this.who] = 0;
+    firm &&= this.canFirm; this.firm = firm; power = Math.min(power, this.limit(firm)); if (firm) this.focus[this.who] = 0;
     // Arredondado para que o mesmo teco possa ser refeito a partir de um texto curto.
     const shot: Shot = { angle: round4(angle), power: round3(power), ...(firm && { firm }), ...(standing && { up: true }), ...(effect !== 'reto' && { grip: effect }), ...(aid && { aid }) }, rivals = this.rivals(), marbles = this.inRing;
+    if (this.phase === 'play' && !firm) this.tired[this.who] = tire(this.tired[this.who], shot.power, standing);
     this.round = this.launch(shot.angle + aid, shot.power, firm, standing, effect); this.log.push(shot);
     /** Corpo da simulação → jogador (0…) ou burquinha (players + id). */
     this.ids = [this.who, ...rivals, ...marbles.map(m => this.players + m.id)]; return this.round;
   }
-  /** Acabou o tempo: a partida termina como está, e o que ficou no círculo não é de ninguém. O relógio é de quem chama. */
+  /** Acabou o tempo: a partida termina como está. O que ficou no círculo não conta no placar; ver `gain`. O relógio é de quem chama. */
   close() { this.phase = 'end'; }
   /** As burquinhas que este jogador ganhou na partida e ainda tem: é o que perde se acertarem a jogadeira dele. */
   private spoils(p: number) { return this.marbles.filter(m => m.place === 'bag' && m.won && m.holder === p); }
@@ -127,11 +138,12 @@ export class Match {
     let kind: Outcome['kind'], stolen = 0, touched = false, first: number | undefined; const fallen: number[] = [];
     this.round = undefined;
     if (this.phase === 'order') {
-      // Só decide a ordem: as burquinhas voltam ao lugar e as jogadeiras à linha.
-      this.tries.push({ taken: round.count, gap }); kind = 'order';
+      // Só decide a ordem: quem para mais perto do círculo começa. Ainda não se tira nem se mata, então tudo em que a jogadeira
+      // bateu volta ao lugar. Cada um fica onde parou; quem parou dentro volta para a linha e joga por último.
+      round.free(); this.rest[who] = inside ? null : this.clear(p.x, p.z); this.tries.push(inside ? Infinity : gap);
       if (this.tries.length < this.players) this.who++;
-      else { const t = this.tries; first = t.reduce((a, _, b) => t[b].taken > t[a].taken || t[b].taken === t[a].taken && t[b].gap < t[a].gap ? b : a, 0); this.who = first; this.phase = 'play'; }
-      const count = round.count, more = first !== undefined && this.tries.every((t, p) => p === first || t.taken < this.tries[first!].taken); round.free(); return { kind, who, taken: count, stolen, returned: 0, bare: false, sunk: false, sent: 0, ready: false, broke: false, next: this.who, first, more };
+      else { this.turns = [...this.turns].sort((a, b) => this.tries[a] === this.tries[b] ? a - b : this.tries[a] - this.tries[b]); first = this.who = this.turns[0]; this.phase = 'play'; }
+      return { kind: 'order', who, taken: 0, stolen, returned: 0, bare: false, sunk: false, sent: 0, ready: false, broke: false, next: this.who, gap: gap - this.ring.radius, first };
     }
     this.ids.forEach((id, body) => {
       if (!body) return; const at = round.position(body);
@@ -159,8 +171,17 @@ export class Match {
     this.late ||= this.inRing.length <= this.help.left;
     if (this.late && this.behind < 0) { const t = this.rest.map((_, p) => this.total(p)), least = Math.min(...t); if (t.some(v => v > least)) this.behind = t.indexOf(least); }
     if (!this.inRing.length) { this.phase = 'end'; kind = 'end'; }
-    else if (kind !== 'again') { this.who = (who + 1) % this.players; this.haul = 0; }
+    else if (kind !== 'again') { this.who = this.turns[(this.turns.indexOf(who) + 1) % this.players]; this.haul = 0; }
     return { kind, who, taken: taken.length, stolen, returned, bare: touched && !stolen, sunk: fallen.some(p => p !== who), sent, ready, broke, next: this.who };
+  }
+  /** Lugar livre à mesma distância do círculo: no tira-início as jogadeiras batidas voltam, e a de agora pode ter parado em cima de uma. */
+  private clear(x: number, z: number) {
+    const r = this.shooter().body.radius, dx = x - this.ring.x, dz = z - this.ring.z;
+    for (let i = 0; i < 120; i++) {
+      const a = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * .03, c = Math.cos(a), s = Math.sin(a), at = { x: this.ring.x + dx * c - dz * s, z: this.ring.z + dx * s + dz * c };
+      if (this.rivals().every(p => Math.hypot(this.rest[p]!.x - at.x, this.rest[p]!.z - at.z) > r + this.shooters[p].body.radius + .2) && (!i || room(at.x, at.z) > r && solidStones.every(o => Math.hypot(o.x - at.x, o.z - at.z) > o.size + r))) return at;
+    }
+    return { x, z };
   }
   private spread(list: Marble[]) {
     const fixed: Target[] = [...this.inRing.filter(m => !list.includes(m)), ...this.rest.flatMap((r, p) => r ? [{ ...r, radius: this.shooters[p].body.radius }] : [])];

@@ -1,4 +1,5 @@
-import { SHOOTERS, shooterOf, type ShooterId } from './shooters.ts';
+import { purseOf } from './purse.ts';
+import { SHOOTERS, shooterOf, SUPREMAS, type ShooterId } from './shooters.ts';
 
 /** Quem joga: nick (vazio vira "Jogador 1") e jogadeira. Sem tela aqui; vale para dois no mesmo celular e para cada um no seu. */
 export type Profile = { nick: string; shooter: ShooterId };
@@ -20,7 +21,9 @@ export type Last = { people: Profile[]; stake: number };
 export function recall(players = 2, stakes = [3, 4, 7]): Last | null {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (!Array.isArray(v?.people) || v.people.length !== players || !stakes.includes(v.stake)) return null;
-    return { stake: v.stake, people: v.people.map((p: Partial<Profile> | null) => ({ nick: cleanNick(p?.nick), shooter: shooterOf(SHOOTERS.find(s => s.id === p?.shooter)?.id).id })) };
+    const people: Profile[] = v.people.map((p: Partial<Profile> | null) => ({ nick: cleanNick(p?.nick), shooter: shooterOf([...SHOOTERS, ...SUPREMAS].find(s => s.id === p?.shooter)?.id).id })), names = namesOf(people);
+    // Suprema só passa se este nick já a liberou.
+    return { stake: v.stake, people: people.map((p, i) => (shooterOf(p.shooter).wins ?? 0) > purseOf(names[i]).wins ? { ...p, shooter: 'tradicional' } : p) };
   } catch { return null; }
 }
 export function remember(last: Last) { try { localStorage.setItem(KEY, JSON.stringify(last)); } catch { /* sem armazenamento */ } }

@@ -43,3 +43,8 @@ body .card h1{overflow-wrap:anywhere;line-height:1.1}
 @media(max-height:480px){body #points .who{max-width:3.9em}body #last{margin-top:.6em;padding:.4em 1.5em}body #last small{display:inline;margin-left:.8em}}
 /* Em pé, os nomes e o relógio dividem a mesma linha. */
 @media(orientation:portrait){body #points{padding:0 .8em;gap:.5em}body #turn{padding:0 1em;gap:.7em}body #turn b{font-size:1.5em;max-width:calc(100vw - 18.3em)}}
+/* Quantas burquinhas este nick tem no saquinho */
+.nick .saquinho{display:flex;align-items:center;gap:.35em;font-size:17px;font-weight:900;color:#ffd772}.saquinho::before{content:"";width:15px;height:15px;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff 0 12%,#58cdb6 30%,#17695c 85%)}
+/* Página do dono (?dono) */
+#owner{z-index:4}.saco{display:flex;align-items:center;gap:.4em;margin:.5em 0}.saco span{flex:1;min-width:0;text-align:left;font-weight:800;overflow:hidden;text-overflow:ellipsis}.saco small{display:block;font-weight:600;color:#e5cfa6}.saco b{min-width:2.2em;font-size:1.3em}.saco .plain{margin:0;padding:.4em .7em;min-width:44px}
+#owner input{flex:1;min-width:8em;height:44px;padding:0 1em;border-radius:2em;border:.13em solid var(--gold);background:#120d09;color:#fff6e2;font:800 16px/1.2 "Trebuchet MS",system-ui,sans-serif;user-select:text;-webkit-user-select:text}

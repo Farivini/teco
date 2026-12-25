@@ -48,7 +48,7 @@ test('chance a mais: o teco de quem está na frente é idêntico com ela ligada 
 });
 test('chance a mais: partidas com ajuda se refazem de semente, aposta e log, mesmo que a constante mude', () => {
   let helped = 0, games = 0;
-  for (const seed of [109, 110, 96, 113, 150, 214, 229, 405]) { // sementes em que este robô recebe ajuda; se a física mudar, procure outras
+  for (const seed of [119, 128, 206, 86, 137, 112, 254, 154]) { // sementes em que este robô recebe ajuda; se a física mudar, procure outras
     const m = new Match(seed, 3, ring, 2, always), random = dice(seed); let n = 0;
     while (m.phase !== 'end' && n++ < 80) {
       const who = m.who, near = m.inRing.map(t => ({ t, d: Math.hypot(t.x - m.spot().x, t.z - m.spot().z) })).sort((a, b) => a.d - b.d), { t, d } = near[Math.floor(random() * Math.min(3, near.length))], losing = m.total(who) < m.total(1 - who), { late, behind } = inner(m);

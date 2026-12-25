@@ -14,10 +14,11 @@ export type Target = { x: number; z: number; radius: number; heavy?: number; gli
 /** Força (m/s na menor e na maior carga), freio da terra (m/s²) e peso da jogadeira em relação a uma burquinha igual e quanto o meio-fio devolve. Da jogadeira escolhida (shooters.ts): `glide` multiplica o freio só dela e `effect`, a curva e o recuo. */
 export type Tuning = { slow: number; fast: number; roll: number; heavy: number; curb: number; glide?: number; effect?: number };
 /**
- * Escolhido por varredura (checks/street-balance.test.ts): da linha, entre 55% e 75% rende parecido. Com tudo, a jogadeira passa por
- * cima das burquinhas próximas, bate no meio-fio e volta.
+ * Escolhido por varredura (checks/street-balance.test.ts). Era 9,5 m/s até 25/12: Vinicius achou o forte forte demais.
  */
-export const TUNING: Tuning = { slow: .85, fast: 9.5, roll: 2.5, heavy: 1, curb: .5 };
+export const TUNING: Tuning = { slow: .85, fast: 8, roll: 2.5, heavy: 1, curb: .5 };
+/** Abaixo de 1, a velocidade cresce mais no começo da barra do que no fim: o teco médio já serve, e o forte acrescenta pouco. */
+const EASE = .8;
 /** Raio (cm) da jogadeira em jogo e dos três tamanhos de burquinha, com a chance de cada um. */
 export const SHOOTER_RADIUS = 1.5, SIZES = [{ radius: 1.1, chance: .3 }, { radius: 1.5, chance: .55 }, { radius: 2.25, chance: .15 }];
 export const TICK = 1 / 240;
@@ -30,7 +31,7 @@ export const STAND = { hand: 76, near: 25, far: 240, time: .09, longer: .085 };
  */
 export type Effect = 'reto' | 'volta' | 'esquerda' | 'direita';
 /** back: rotação para trás (m/s na superfície); slip: atrito enquanto escorrega; keep: fração do embalo que sobra no choque; pull: recuo (m/s); bend: curvatura (1/cm); fast: força máxima (m/s) de cada um. */
-export const EFFECT = { back: 2.6, slip: .03, keep: .25, pull: 1.7, bend: .0014, fast: { reto: 9.5, volta: 9.5, curva: 9.5 } };
+export const EFFECT = { back: 2.6, slip: .03, keep: .25, pull: 1.7, bend: .0014, fast: { reto: 8, volta: 8, curva: 8 } };
 /** Massa (kg) por cm³ de raio ao cubo: todas são do mesmo vidro, então o peso acompanha o tamanho. */
 const GLASS = .0105;
 /** Unidades do Rapier por metro, e centímetros por unidade. */
@@ -145,7 +146,7 @@ export class Round {
   /** angle: 0 = -z, positivo para a direita. standing: jogado de pé, a força é a distância da queda. */
   fire(from: Vec, angle: number, power: number, standing = false, effect: Effect = 'reto') {
     if (this.running) return false; this.effect = effect; this.live = effect !== 'reto'; this.way = { x: Math.sin(angle), z: -Math.cos(angle) };
-    const { slow } = this.tuning, fast = Math.min(this.tuning.fast, EFFECT.fast[effect === 'reto' || effect === 'volta' ? effect : 'curva']), k = Math.max(0, Math.min(1, power)), reach = (STAND.near + (STAND.far - STAND.near) * k) / 100, flight = STAND.time + STAND.longer * reach, v = (standing ? reach / flight : slow + (fast - slow) * k) * M, b = this.bodies[0], r = this.radii[0] / CM;
+    const { slow } = this.tuning, fast = Math.min(this.tuning.fast, EFFECT.fast[effect === 'reto' || effect === 'volta' ? effect : 'curva']), k = Math.max(0, Math.min(1, power)), reach = (STAND.near + (STAND.far - STAND.near) * k) / 100, flight = STAND.time + STAND.longer * reach, v = (standing ? reach / flight : slow + (fast - slow) * k ** EASE) * M, b = this.bodies[0], r = this.radii[0] / CM;
     b.setEnabled(true); b.setTranslation({ x: from.x / CM, y: from.y / CM, z: from.z / CM }, true); b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
     // Com a mão elevada o teco sai inclinado para baixo, para tocar o chão à mesma distância de um teco rasteiro.
     const usual = (GRIP - this.radii[0]) / 100, drop = (from.y - height(from.x, from.z) - this.radii[0]) / 100, dip = standing ? drop / flight - 9.81 * flight / 2 : .12 + Math.max(0, drop - usual) / Math.sqrt(2 * usual / 9.81);

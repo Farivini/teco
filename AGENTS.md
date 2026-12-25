@@ -336,15 +336,15 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - **Alerta:** com a regra "leva tudo", quase toda partida entre robôs que caçam o líder termina com uma pessoa com tudo.
 
 ### 2026-12-25 — Claude — rumo ao jogo com os amigos
-**Aprovado por Vinicius:** jogadeiras com cartinha, todas com nota 80; depois dois amigos por link na conta Cloudflare dele, plano grátis (se pedir cartão, parar e avisar); depois sala até 4 pessoas, 5 burquinhas cada, com a tela de quem assiste. Demorou 60 s, perde a vez; quem chega no meio só assiste; quem caiu e não voltou devolve o que ganhou ao círculo; em grupo, tirar duas zera a Mão Firme só de quem foi acertado. No mesmo celular continuam 7 burquinhas.
+**Aprovado por Vinicius:** jogadeiras com cartinha, todas com nota 80; depois dois amigos por link na conta Cloudflare dele, plano grátis (se pedir cartão, parar e avisar); depois sala para 5 pessoas (são 5 primos), cada um com o seu saquinho, com a tela de quem assiste. Demorou 60 s, perde a vez; quem chega no meio só assiste; quem caiu e não voltou devolve o que ganhou ao círculo; em grupo, tirar duas zera a Mão Firme só de quem foi acertado. As 7 burquinhas por partida acabaram: ver "Saquinho, força e ordem", abaixo.
 - **No máximo 5 partidas online ao mesmo tempo.**
 - **Partida de até 10 minutos:** se o círculo não esvaziar, ganha quem tem mais. Já está no jogo.
-- **Cartinhas logo no início**, depois do nick de cada um, com algumas supremas bloqueadas em fogo azul. Em andamento, com um agente. Falta decidir como se liberam e se serão mais fortes.
+- **Cartinhas logo no início**, depois do nick de cada um, com três supremas em fogo azul que se liberam com vitórias.
 - **Não fazer:** botão de mandar a partida com erro; usar a Spawnite (o jogo só poderia ser publicado lá).
 
 **Fila, para depois:** abrir o link e já cair na sala, sem conta. **Ainda não:** jogar com desconhecidos.
 
-**Relógio** (`main.ts`): conta só com a partida em andamento; para no menu, no tira-início e com o jogo minimizado. No zero, o teco da vez é o último, e o que ficou no círculo não conta para ninguém (`Match.close`). `?tempo=segundos` serve para testar.
+**Relógio** (`main.ts`): conta só com a partida em andamento; para no menu, no tira-início e com o jogo minimizado. No zero, o teco da vez é o último, e o que ficou no círculo não conta no placar e volta ao saquinho de quem pôs (`Match.close`, `Match.gain`). `?tempo=segundos` serve para testar.
 
 **Começo do jogo e fluidez** (testado por ele no celular e levado à `main` em 25/12):
 - A física sai do JavaScript para um arquivo `.wasm` próprio no build (`vite.config.ts`), e as três mãos são esculpidas num Web Worker (`sculptor.ts`, `boot.ts`), que descansa enquanto a bolinha rola. O menu não espera pelas mãos; o botão `#go` nasce desabilitado e só libera com física e mão prontas. **Nenhuma tela nova pode começar partida com `#go` desabilitado.** Com `?debug`, tudo chega antes do menu.
@@ -365,5 +365,13 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - Arquivos: `shooters.ts` (sete jogadeiras, todas nota 80, e o que cada atributo faz na física), `cards.ts` (tela de uma pessoa só, pronta para o online), `duo.ts` (dois no mesmo celular), `profile.ts`, `art.ts`, `frame.ts`, `cards.css`.
 - `Match` recebe `kit`, a jogadeira de cada um: **para refazer uma partida é preciso semente + aposta + `kit` + `log`.**
 - Os dois podem escolher a mesma; a do segundo sai na cor reserva e com aro claro no placar.
-- Supremas Boitatá, Boca da Noite e Trovoada: trancadas, com fogo azul, nota "??" e "Em breve". Não entram em partida nem mexendo no que está guardado. **Decidido:** liberam ganhando partidas, sem dinheiro nem sorteio, e são só mais bonitas, não mais fortes. Falta fazer; sugeri 3, 7 e 15 vitórias, contadas pelo nick no aparelho; falta a resposta dele.
+- Supremas Boitatá, Boca da Noite e Trovoada: liberam com 3, 7 e 15 vitórias do nick no aparelho (aprovado por Vinicius). São só mais bonitas: na física são iguais à Tradicional, e o teste confere. Amistoso não conta vitória.
 - Fraco: nick comprido corta no placar; em 568x320 as regras rolam.
+
+**Saquinho, força e ordem** (pedido por Vinicius em 25/12; na branch, ainda não testado por ele no celular):
+- **Quem começa:** cada um joga da linha e fica onde parou. Ninguém tira nem mata nessa rodada; o que foi batido volta ao lugar. Joga primeiro quem parou mais perto da borda do círculo, e a vez segue essa ordem (`Match.turns`). Parou dentro: volta para a linha e joga por último. Vale para qualquer número de jogadores; testado com 5.
+- **Força:** máximo de 8 m/s (era 9,5), com a curva da barra mais cheia no começo. **Precisão:** o tremor começa em 40% (era 75%) e cresce até ±8° com tudo (era ±2°). **Cansaço** (`TIRE` em `nerve.ts`): teco acima de 50% cansa a mão, que perde até 60% do alcance; teco fraco descansa. A mão cansada treme pelo esforço, não pela força que sai. A barra fecha no ponto que a mão alcança. A Mão Firme não sente nem causa cansaço; o peso dela baixou de 3 para 2,4 para não ficar forte demais perto do teco comum.
+- Medido com robôs (erro de 1,5°, 20 partidas cada): quem joga a 55% ganha de quem joga sempre no máximo por 14 a 5; quem joga a 50% ganha de quem joga sempre a 75% por 13 a 6. Da linha, 100 primeiros tecos: 50% de força tira em 53, 70% em 49, 100% em 28.
+- **Saquinho** (`purse.ts`, `teco.saquinhos` no localStorage): por nick e por aparelho. Começa com 5 e acumula. Quem zera ganha 5 no dia seguinte; quem tem alguma fica com o que tem. A aposta não passa do que tem quem tem menos, nem de 7 (`MOST`). O placar da partida mostra só o que se tirou nela. Sair no meio não muda saquinho.
+- **Decisões minhas, a confirmar com ele:** com alguém zerado a partida é amistosa, sem mudar saquinho nem vitória; no fim do tempo, o que sobrou no círculo volta para quem pôs.
+- **Dono:** `rua.html?dono` abre a página que põe e tira burquinhas de cada nick, só daquele aparelho e sem senha. O controle de verdade depende do servidor do online, que deve guardar saquinhos e vitórias.

@@ -32,7 +32,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }
     await book.locator('li').last().scrollIntoViewIfNeeded(); await expect(book.locator('li').last()).toBeInViewport({ ratio: 1 }); await rules.tap(); await expect(book).toBeHidden();
     for (const b of await page.locator('[data-stake]').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await page.locator('[data-stake="4"]').tap(); await pick(page);
-    await expect(page.locator('#t0')).toHaveText('3'); await expect(state).toHaveAttribute('data-ring', '8');
+    await expect(page.locator('#t0')).toHaveText('0'); await expect(state).toHaveAttribute('data-ring', '8');
     await expect(page.locator('#who')).toHaveText('Jogador 1'); await page.locator('#go').tap(); await expect(state).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 });
     await flick(page, .3);
     await expect(page.locator('#pass')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#who')).toHaveText('Jogador 2'); await expect(state).toHaveAttribute('data-ring', '8');
@@ -98,7 +98,7 @@ test('rua: rival empurrado para dentro do círculo fica sabendo e joga da linha'
     const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco, { ring } = match; match.phase = 'play'; match.inRing.slice(1).forEach((m: any) => { m.place = 'bag'; m.holder = 0; }); Object.assign(match.inRing[0], { x: ring.x + 24, z: ring.z - 12 });
     match.marbles.filter((m: any) => m.place === 'bag').slice(0, 2).forEach((m: any) => { m.holder = 1; m.won = true; });
     match.rest[1] = { x: ring.x, z: ring.z + ring.radius + 4 }; match.rest[0] = { x: ring.x, z: ring.z + ring.radius + 24 }; turn();
-    const fire = match.fire.bind(match); let n = 0; match.fire = () => n++ ? fire(Math.PI / 2, .05) : fire(0, .16); // o gesto tem teste próprio; aqui a força é exata
+    const fire = match.fire.bind(match); let n = 0; match.fire = () => n++ ? fire(Math.PI / 2, .03) : fire(0, .129); // o gesto tem teste próprio; aqui a força é exata
   });
   await flick(page, .15); await expect(page.locator('#message')).toHaveText('Levou 2 do rival!  Rival para dentro  Joga de novo', { timeout: 60_000 }); await expect(s).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 });
   await flick(page, .15); await expect(page.locator('#pass')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#why')).toContainText('levou 2 de você antes de errar. Ele empurrou sua jogadeira para dentro.'); await expect(page.locator('#why')).toContainText('trás da linha'); await expect(s).toHaveAttribute('data-ring', '1');
@@ -134,7 +134,7 @@ test('rua: roubou e depois errou: o cartão conta ao outro o que ele perdeu; riv
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), s = state(page);
   // A jogadeira rival fica entre a mão e o círculo, que é para onde a mira começa apontada.
   const setup = (rich: boolean) => page.evaluate(rich => {
-    const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco, { ring } = match, own = match.marbles.find((m: any) => m.place === 'bag'); match.phase = 'play'; match.who = 0; match.marbles.forEach((m: any) => { m.won = false; }); Object.assign(own, { holder: 1, won: rich });
+    const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco, { ring } = match, own = match.marbles.at(-1); own.place = 'bag'; match.phase = 'play'; match.who = 0; match.marbles.forEach((m: any) => { m.won = false; }); Object.assign(own, { holder: 1, won: rich });
     match.rest[0] = { x: ring.x, z: ring.z + 160 }; match.rest[1] = { x: ring.x, z: ring.z + 130 }; turn();
   }, rich);
   const shoot = async (ups: number, lefts = 0) => { await expect(s).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 }); for (let i = 0; i < lefts; i++) await page.keyboard.press('ArrowLeft'); for (let i = 0; i < ups; i++) await page.keyboard.press('ArrowUp'); await page.keyboard.press(' '); };
@@ -147,11 +147,11 @@ test('rua: acabou o tempo, o teco da vez é o último e ganha quem tem mais; o m
   test.setTimeout(150_000);
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug&tempo=6'), s = state(page), clock = page.locator('#clock');
   await page.locator('[data-stake="3"]').tap(); await pick(page); await page.locator('#go').tap(); await expect(s).toHaveAttribute('data-phase', 'aim', { timeout: 25_000 }); await page.waitForTimeout(1500); await expect(clock).toHaveText('0:06'); // no tira-início não corre
-  await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; match.phase = 'play'; match.who = 0; Object.assign(match.marbles.find((m: any) => m.place === 'bag' && m.holder === 1), { holder: 0 }); match.rest[0] = { x: 70, z: -60 }; turn(); });
+  await page.evaluate(() => { const { match, turn } = (window as unknown as { teco: { match: any; turn: () => void } }).teco; match.phase = 'play'; match.who = 0; Object.assign(match.marbles.at(-1), { place: 'bag', holder: 0, won: true }); match.rest[0] = { x: 70, z: -60 }; turn(); });
   await expect(clock).not.toHaveText('0:06'); await page.locator('#reset').tap(); const held = await clock.textContent(); await page.waitForTimeout(1500); await expect(clock).toHaveText(held!); await page.locator('#resume').tap();
   await expect(page.locator('#message')).toHaveText('Tempo! Último teco', { timeout: 20_000 }); await expect(clock).toHaveText('0:00'); await expect(s).toHaveAttribute('data-phase', 'aim');
   for (let i = 0; i < 45; i++) await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowUp'); await page.keyboard.press(' ');
-  await expect(page.locator('#end')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#total')).toHaveText('Jogador 1 ganhou!'); await expect(page.locator('#summary')).toContainText('Acabou o tempo.');
+  await expect(page.locator('#end')).toBeVisible({ timeout: 60_000 }); await expect(page.locator('#total')).toHaveText('Jogador 1 ganhou!'); await expect(page.locator('#summary')).toContainText('Acabou o tempo. Saquinhos: Jogador 1 6, Jogador 2 4.');
   await page.locator('#again').tap(); await expect(clock).toHaveText('0:06'); expect(errors).toEqual([]); await page.close();
 });
 test('rua: um teco com os efeitos de imagem desligados, sem erro', async ({ browser }) => {
@@ -197,13 +197,13 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }
     expect(errors).toEqual([]); await page.close();
   });
 }
-test('rua: suprema bloqueada aparece, mas não dá para jogar com ela', async ({ browser }) => {
+test('rua: suprema trancada aparece mas não joga; com as vitórias do nick, destranca e vai para a partida', async ({ browser }) => {
   test.setTimeout(150_000);
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), picker = page.locator('#picker'), go = picker.locator('.main');
   await page.locator('[data-stake="3"]').tap(); await expect(picker).toBeVisible({ timeout: 25_000 }); await picker.getByRole('button', { name: 'Leitosa', exact: true }).tap();
-  for (const [name, id] of [['Boitatá', 'boitata'], ['Boca da Noite', 'boca'], ['Trovoada', 'trovoada']]) {
-    await picker.getByRole('button', { name: `${name}, bloqueada` }).tap(); await expect(picker).toHaveAttribute('data-card', id); await expect(go).toBeDisabled(); await expect(go).toHaveText('Bloqueada'); await expect(picker.locator('.frase')).toContainText('Em breve');
-    await expect(picker.locator('.agora svg')).toHaveAttribute('aria-label', `${name}, bloqueada. Em breve.`); expect(await picker.locator('.agora svg').textContent()).toMatch(/\?\?/); expect(await picker.locator('.agora svg').textContent()).not.toMatch(/\d/);
+  for (const [name, id, wins] of [['Boitatá', 'boitata', 3], ['Boca da Noite', 'boca', 7], ['Trovoada', 'trovoada', 15]] as const) {
+    await picker.getByRole('button', { name: `${name}, bloqueada` }).tap(); await expect(picker).toHaveAttribute('data-card', id); await expect(go).toBeDisabled(); await expect(go).toHaveText('Bloqueada'); await expect(picker.locator('.frase')).toContainText(`Libera com ${wins} vitórias: faltam ${wins}.`);
+    await expect(picker.locator('.agora svg')).toHaveAttribute('aria-label', `${name}, bloqueada. Libera com ${wins} vitórias.`); expect(await picker.locator('.agora svg').textContent()).toMatch(/\?\?/); expect(await picker.locator('.agora svg').textContent()).not.toMatch(/80/);
     // Nem com o botão destravado à força.
     await go.evaluate((b: HTMLButtonElement) => { b.disabled = false; b.click(); }); await expect(picker.locator('h1')).toHaveText('Jogador 1');
   }
@@ -213,7 +213,21 @@ test('rua: suprema bloqueada aparece, mas não dá para jogar com ela', async ({
   // Mexer no que está guardado também não libera, e o aparelho não quebra com lixo guardado.
   await page.evaluate(() => localStorage.setItem('teco.jogadores', JSON.stringify({ stake: 3, people: [{ nick: 'Vini', shooter: 'boitata' }, null] }))); await page.reload(); await expect(state(page)).toHaveAttribute('data-result', 'ok', { timeout: 45_000 });
   await page.locator('#last').tap(); expect(await page.evaluate(() => (window as unknown as { teco: { match: any } }).teco.match.kit)).toEqual(['tradicional', 'tradicional']); await page.evaluate(() => localStorage.setItem('teco.jogadores', '{quebrado')); await page.reload(); await expect(state(page)).toHaveAttribute('data-result', 'ok', { timeout: 45_000 }); await expect(page.locator('#last')).toBeHidden();
+  // Quem tem sete vitórias joga com as duas primeiras; outro nick, na mesma tela, volta a ver tudo trancado.
+  await page.evaluate(() => localStorage.setItem('teco.saquinhos', JSON.stringify([{ name: 'Vini', marbles: 9, wins: 7 }]))); await page.locator('[data-stake="7"]').tap(); await expect(picker).toBeVisible({ timeout: 25_000 }); const nick = picker.locator('.nick input');
+  await nick.fill('vini'); await expect(picker.locator('.saquinho')).toHaveText('9'); await expect(picker.getByRole('button', { name: 'Trovoada, bloqueada' })).toBeVisible(); await picker.getByRole('button', { name: 'Boca da Noite', exact: true }).tap(); await expect(go).toBeEnabled(); await expect(picker.locator('.agora svg')).toHaveAttribute('aria-label', /^Boca da Noite, nota 80\./);
+  await nick.fill('Bia'); await expect(go).toBeDisabled(); await expect(picker.locator('.saquinho')).toHaveText('5'); await nick.fill('Vini'); await expect(go).toBeEnabled(); await settled(page); expect(await pickerFaults(page)).toEqual([]); await go.tap(); await nick.fill('Bia'); await go.tap();
+  expect(await page.evaluate(() => (window as unknown as { teco: { match: any } }).teco.match.kit)).toEqual(['boca', 'leitosa']); await expect(page.locator('#why')).toContainText('Valem 5 de cada um: é o que Bia tem.'); await expect(state(page)).toHaveAttribute('data-ring', '10');
   expect(errors).toEqual([]); await page.close();
+});
+test('rua: página do dono dá burquinhas; com alguém zerado o jogo é amistoso', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug&dono'), owner = page.locator('#owner'), nick = page.locator('#picker .nick input'), go = page.locator('#picker .main');
+  await expect(owner).toBeVisible(); await owner.locator('input').fill('Vini'); await owner.getByRole('button', { name: 'Pôr na lista' }).tap(); await owner.locator('input').fill('Bia'); await owner.getByRole('button', { name: 'Pôr na lista' }).tap(); await owner.getByRole('button', { name: 'Dar 5 para todos' }).tap(); await owner.getByRole('button', { name: 'Dar 1 para Vini' }).tap();
+  await expect(owner.locator('.saco b')).toHaveText(['11', '10']); for (const b of await owner.locator('button').all()) { const r = (await b.boundingBox())!; expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(44); expect(r.x + r.width).toBeLessThanOrEqual(393); }
+  for (let i = 0; i < 10; i++) await owner.getByRole('button', { name: 'Tirar 1 de Bia' }).tap(); await owner.getByRole('button', { name: 'Pronto' }).tap(); await expect(owner).toHaveCount(0);
+  await page.locator('[data-stake="3"]').tap(); await expect(nick).toBeVisible({ timeout: 25_000 }); await nick.fill('Vini'); await go.tap(); await nick.fill('Bia'); await expect(page.locator('.saquinho')).toHaveText('0'); await go.tap();
+  await expect(page.locator('#why')).toContainText('Amistoso: Bia está sem burquinhas e ganha 5 amanhã.'); await expect(state(page)).toHaveAttribute('data-ring', '6'); expect(errors).toEqual([]); await page.close();
 });
 test('rua: nick estranho vira texto comum, cortado, e cabe no placar', async ({ browser }) => {
   test.setTimeout(150_000);

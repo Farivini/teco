@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DAPPLE, SKY, shared } from './light.ts';
 
 /** Cada desenho muda a forma, e não só a cor: dá para distinguir em tela pequena e sem ver cor. */
-const KINDS = ['fita', 'lisa', 'olho', 'estrela', 'cafe', 'trancada', 'leite', 'aco'] as const;
+const KINDS = ['fita', 'lisa', 'olho', 'estrela', 'cafe', 'trancada', 'leite', 'aco', 'boitata', 'boca', 'trovoada'] as const;
 export type Kind = typeof KINDS[number];
 export type Glass = { tint: number; ribbon: number; second?: number; clear: number; tilt: number; wave: number; glow: number; /** desenho: `fita` nas burquinhas comuns; os outros são das jogadeiras */ kind?: Kind };
 /** Vidro traçado por fragmento: refração na entrada e na saída, absorção e fita de cor interna. */
@@ -47,6 +47,21 @@ export function createMarble(look: Glass) {
         vec3 body=mix(mix(tint,ribbon,raja*.9),second,fio*.85);
         vec3 color=body*(vec3(.34,.33,.36)+vec3(1.15,.98,.78)*(.75*lit+.25*smoothstep(-.6,.8,dot(N,sunDir)))*sun*.8);
         color=mix(color,world(R,vP)*mix(.35,1.,smoothstep(-.2,.3,R.y)),clamp(F,0.,.9));color+=vec3(1.,.92,.78)*(smoothstep(.985,.997,h)*4.+smoothstep(.90,1.,h)*.25)*min(1.,sun);
+        #elif KIND>=8 // supremas: vidro escuro com luz própria. O desenho fica um pouco atrás da superfície, como na cartinha (art.ts).
+        vec3 m=spin*normalize(N+I*.28),heat=vec3(0.);float t=atan(m.z,m.x),flat_=sqrt(max(0.,1.-m.y*m.y));vec3 inside=tint;
+        #if KIND==8 // a cobra dá voltas da base ao topo
+        float y=m.y*1.55-t/6.2832,k=abs(fract(y)-.5)*2.,wide=.56*(1.-.75*abs(m.y)),snake=smoothstep(wide+.08,wide-.06,1.-k),scale=.55+.45*abs(sin(t*9.+floor(m.y*26.)*1.57)*sin(m.y*81.68));
+        heat=mix(ribbon,second,smoothstep(.35,1.,k*scale))*snake*(.35+1.1*k);
+        #elif KIND==9 // casario na sombra, janelas acesas, estrelas
+        float at=t*2.7056,id=floor(at),x=fract(at),h1=fract(sin(id*91.7)*4375.5),wall=-.28+.13*h1,roof=wall+.15*(1.-abs(x-.5)*2.),a=x-.30,b=x-.72;
+        heat=ribbon*mix(1.1,.12,smoothstep(-.4,.9,m.y));vec2 st=vec2(t*6.,m.y*7.);float s=fract(sin(dot(floor(st),vec2(12.98,78.23)))*43758.5);heat+=vec3(.8,.9,1.)*step(.74,s)*smoothstep(.17,.04,length(fract(st)-.5))*step(roof+.06,m.y);
+        if(m.y<roof){float h=(m.y+.56)/(wall+.56),pane=step(abs(a),.11)*step(abs(h-.60),.18)+step(abs(b),.09)*step(0.,h)*step(h,.80);heat=second*(pane*1.5+step(m.y,-.56)*.5*exp((m.y+.56)*7.)*(exp(-b*b*49.)+.6*exp(-a*a*49.)));inside=tint*.4;}
+        #else // nuvem carregada e três raios em volta
+        float cloud=texture2D(tNoise,m.xy*.32+m.z*.21).r,turn=(fract(t*.47746+.5)-.5)*2.0944*flat_,zig=turn-.10*sin(m.y*11.)-.05*sin(m.y*27.+1.),fade=smoothstep(.96,.70,abs(m.y));
+        heat=ribbon*(smoothstep(.35,.70,cloud)*(.45+.35*m.y)+exp(-abs(zig)*7.)*.75*fade)+second*smoothstep(.060,.014,abs(zig))*1.7*fade;
+        #endif
+        vec3 color=inside*(.6+.6*lit*sun)+heat*(.45+.55*c)+ribbon*pow(1.-c,2.2)*.7;
+        color=mix(color,world(R,vP),clamp(F,0.,.8));color+=vec3(1.,.95,.86)*(smoothstep(.985,.997,h)*4.+smoothstep(.90,1.,h)*.2)*min(1.,sun);
         #else // aço de rolimã: espelho escuro com riscos da pista
         float risco=smoothstep(.86,.97,abs(sin(q.y*21.+.7*sin(q.x*3.))))*.5;vec3 n=normalize(N+(texture2D(tNoise,q.xy*1.7+q.z).rgb-.5)*.05);R=reflect(I,n);h=dot(R,sunDir);
         vec3 color=world(R,vP);color=mix(color,vec3(dot(color,vec3(.3,.55,.15))),.72)*mix(tint,vec3(1.),F)*(1.-.45*risco)*1.9;color*=1.-.55*smoothstep(.09,.05,abs(q.y-.1));

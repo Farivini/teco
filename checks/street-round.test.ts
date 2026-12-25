@@ -16,7 +16,7 @@ test('o teco acerta o alvo mirado em qualquer força', () => {
     while (r.running) { r.step(); const p = r.position(1); moved = Math.max(moved, Math.hypot(p.x - before.x, p.z - before.z)); }
     const hits = r.hits.filter(h => h.type === 'glass').length;
     console.log({ power, moved: +moved.toFixed(1), hits, saiu: r.count, ticks: r.ticks });
-    assert.ok(hits > 0, `sem colisão a ${power}`); if (power === .3 || power === .5) assert.ok(moved > 4); // acima disso ela pode só raspar o topo e seguir
+    assert.ok(hits > 0, `sem colisão a ${power}`); if (power <= .3) assert.ok(moved > 4); // acima disso ela pode só raspar o topo e seguir
     assert.ok(!r.running); r.free();
   }
 });

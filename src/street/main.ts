@@ -8,10 +8,12 @@ import { createMarble, type Glass } from './marble.ts';
 import { Pull } from './gesture.ts';
 import { ARM_AXIS, type Grip, gripCenter, shooterRadius, StreetHand, WRIST_AT } from './hand.ts';
 import { height, RING, TOWN } from './field.ts';
-import { AID, BAG, Match, type Outcome } from './match.ts';
-import { outfits } from './shooters.ts';
+import { AID, MOST, Match, type Outcome } from './match.ts';
+import { outfits, SUPREMAS } from './shooters.ts';
 import { createPicker } from './cards.ts';
 import { duo } from './duo.ts';
+import { openOwner } from './owner.ts';
+import { change, FIRST, purseOf } from './purse.ts';
 import { namesOf, recall, remember, STARTERS, type Profile } from './profile.ts';
 import { nailMaterial, skinMaterial } from './skin.ts';
 import { createScenery } from './scenery.ts';
@@ -67,7 +69,7 @@ async function run() {
   const rig = new THREE.Group(), wrist = new THREE.Group(); hand.root.position.set(-gripCenter.x, 0, -gripCenter.z); wrist.add(hand.root); rig.add(wrist); scene.add(rig);
   let people: Profile[] = recall()?.people ?? STARTERS, NAMES = namesOf(people); const kit = () => people.map(p => p.shooter);
   /** Uma malha por jogadeira e depois uma por burquinha, na mesma numeração de `Match.ids`. */
-  const balls = [...outfits(kit()).map(o => o.look), ...Array.from({ length: BAG * PLAYERS }, (_, i) => LOOKS[(i + 3 * Math.floor(i / BAG)) % LOOKS.length])].map(createMarble); balls.forEach(m => scene.add(m.mesh));
+  const balls = [...outfits(kit()).map(o => o.look), ...Array.from({ length: MOST * PLAYERS }, (_, i) => LOOKS[(i + 3 * Math.floor(i / MOST)) % LOOKS.length])].map(createMarble); balls.forEach(m => scene.add(m.mesh));
   const dots = Array.from({ length: 4 }, (_, i) => { const m = new THREE.Mesh(new THREE.CircleGeometry(.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3cf', transparent: true, opacity: i ? .96 : .6, toneMapped: false, fog: false, depthWrite: false })); scene.add(m); return m; });
   const camera = new THREE.PerspectiveCamera(FOV.landscape, 1, 2, 60000);
   // A placa de vídeo compila tudo de uma vez, em segundo plano se o aparelho deixar; a pele entra por uma malha de mentira
@@ -98,6 +100,7 @@ async function run() {
     dirty = true; const playing = phase !== 'menu' || !!resume;
     $('name').textContent = NAMES[match.who]; $('turn').dataset.player = String(match.who); $('t0').textContent = String(match.total(0)); $('t1').textContent = String(match.total(1));
     match.focus.forEach((v, p) => { const bar = $(`f${p}`); bar.setAttribute('aria-label', `Mão Firme: ${v} de ${FULL}`); [...bar.children].forEach((d, i) => d.classList.toggle('on', i < v)); });
+    const spare = match.phase === 'play' ? match.limit(firm) : 1; $('force').style.setProperty('--limit', String(spare)); $('force').classList.toggle('tired', spare < .995);
     const offer = match.canFirm && (phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'return'); if (!offer && phase !== 'fly') firm = false; $('firm').hidden = !offer; $('firm').setAttribute('aria-pressed', String(firm)); $('force').classList.toggle('firm', firm);
     document.body.classList.toggle('idle', !playing); const ready = phase === 'aim'; document.body.classList.toggle('ready', ready); document.body.classList.toggle('pulling', phase === 'charge'); coach();
     $('low').setAttribute('aria-pressed', String(!standing[match.who])); $('high').setAttribute('aria-pressed', String(standing[match.who]));
@@ -106,10 +109,12 @@ async function run() {
   }
   /** Estalinhos ao armar, um a cada quarto da força, mais agudos perto do fim. */
   function click() { const n = Math.floor(power * 4 + .001); if (n > notch) sound.cock(n / 4); if (n > notch || power * 4 < notch - .12) notch = n; }
+  /** O que a mão alcança agora: puxar além disso não dá mais força. */
+  const within = (p: number) => Math.min(p, match.limit(firm));
   function gauge() { $('power').style.transform = `scaleX(${power})`; $('power').parentElement!.setAttribute('aria-valuenow', String(Math.round(power * 100))); }
   /** Texto de ajuda: o gesto nas primeiras jogadas, e como desistir enquanto a mão está presa. */
   function coach() {
-    const text = phase === 'charge' ? (power ? '' : 'Puxe para trás · volte devagar para desistir') : phase === 'aim' && tip ? tip : phase === 'aim' && match.log.length < 4 ? 'Puxe a mão para trás e solte · arraste o chão para virar' : '';
+    const text = phase === 'charge' ? (power ? '' : 'Puxe para trás · volte devagar para desistir') : phase === 'aim' && tip ? tip : phase === 'aim' && match.log.length < 4 ? 'Puxe a mão para trás e solte · arraste o chão para virar' : phase === 'aim' && match.phase === 'play' && match.limit(firm) < .9 ? 'Mão cansada: teco fraco descansa' : '';
     if ($('hint').textContent !== text) $('hint').textContent = text;
   }
   const facing = (p: { x: number; z: number }) => { const s = match.spot(); return Math.atan2(p.x - s.x, s.z - p.z); };
@@ -151,12 +156,15 @@ async function run() {
   function begin(stake: number, list: Profile[]) { dress(list); remember({ people, stake }); again(); start(stake); }
   /** O atalho do menu: a mesma aposta, os mesmos nicks e as mesmas jogadeiras da última partida deste aparelho. Com uma partida parada, o lugar é do Continuar. */
   function again() { const last = recall(); $('last').hidden = !last || !!resume; if (last) { const [a, b] = namesOf(last.people); $('last').querySelector('small')!.textContent = `${a} e ${b}, ${last.stake} cada`; } }
+  /** Aposta pedida; a que vale pode ser menor, se alguém tem menos no saquinho. Amistoso: alguém está com zero, e nada muda de dono. */
+  let asked = 3, friendly = false;
   function start(stake: number) {
+    asked = stake; const bags = NAMES.map(n => purseOf(n).marbles), least = Math.min(...bags), poor = NAMES[bags.indexOf(least)]; friendly = !least; if (least) stake = Math.min(stake, least);
     // Nas duas primeiras partidas do aparelho a mão treme pela metade; o cartão avisa.
     let played = 9; try { played = Number(localStorage.getItem('teco.partidas') ?? 0); localStorage.setItem('teco.partidas', String(played + 1)); } catch { /* sem armazenamento */ }
     gentle = played < 2 ? .5 : 1;
     match = new Match(seed++, stake, RING, 2, AID, kit()); round = undefined; last = undefined; resume = null; wiped = sunk = false; sent = took = robbed = 0; left = LIMIT; called = false; clock(0); balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
-    handOver('Tira-início: jogue de trás da linha. Começa quem tirar mais do círculo. Se ninguém tirar, quem chegar mais perto.' + (gentle < 1 ? ' Primeiras partidas: a mão treme menos com força demais.' : ''));
+    handOver((friendly ? `Amistoso: ${poor} está sem burquinhas e ganha ${FIRST} amanhã. Os saquinhos não mudam. ` : stake < asked && stake < MOST ? `${stake === 1 ? 'Vale 1' : `Valem ${stake}`} de cada um: é o que ${poor} tem. ` : '') + 'Quem começa? Jogue da linha e pare o mais perto que der do círculo. Entrou no círculo, joga por último. Ainda não vale tirar.');
   }
   function handOver(text: string) {
     phase = 'pass'; $('who').textContent = NAMES[match.who]; $('pass').dataset.player = String(match.who); $('why').textContent = text; show('pass'); $('go').focus({ preventScroll: true }); hud();
@@ -168,9 +176,10 @@ async function run() {
   let wiped = false, sunk = false, sent = 0;
   /** O que saiu do círculo e o que foi roubado durante a vez toda: o cartão conta a vez, e não só o último teco. */
   let took = 0, robbed = 0;
+  const cm = (v: number) => `${Math.max(1, Math.round(v))} cm`;
   function report(o: Outcome) {
     wiped ||= o.broke; sunk ||= o.sunk; sent += o.sent; const push = o.sunk ? `Rival para dentro${o.sent ? `: devolve ${o.sent}` : ''}` : '';
-    if (o.kind === 'order') return message(o.taken ? `Tirou ${o.taken}!` : 'Não tirou nenhuma', 1500);
+    if (o.kind === 'order') return message(o.gap! <= 0 ? 'Parou dentro: joga por último' : `Parou a ${cm(o.gap!)} do círculo`, 1900);
     took += o.taken; robbed += o.stolen;
     if (o.kind === 'inside') return message([(o.stolen ? `Levou ${o.stolen}, mas parou dentro` : 'Parou dentro') + (o.returned ? `: devolve ${o.returned}` : ''), push].filter(Boolean).join('  '), 1900);
     if (o.kind === 'pass') return message(push || (o.bare ? 'O rival não tinha nada para levar' : 'Não tirou nenhuma'), 1500);
@@ -181,15 +190,25 @@ async function run() {
     const s = Math.ceil(left), text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if ($('clock').textContent !== text) { $('clock').textContent = text; $('clock').classList.toggle('last', s <= 60); }
     if (!left && !called && phase === 'aim') { called = true; message('Tempo! Último teco', 2200); }
   }
+  /** Fim de partida: acerta os saquinhos e as vitórias, e conta como ficaram. */
+  function pay(w: number) {
+    if (friendly) return ' Amistoso: os saquinhos não mudaram.';
+    const now = NAMES.map((n, p) => change(n, match.gain(p), p === w ? 1 : 0)), prize = w < 0 ? undefined : SUPREMAS.find(s => s.wins === now[w].wins);
+    return ` Saquinhos: ${now.map((b, p) => `${NAMES[p]} ${b.marbles}`).join(', ')}.${prize ? ` ${NAMES[w]} liberou a suprema ${prize.name}!` : ''}`;
+  }
   function advance(o: Outcome) {
     const over = !left && match.phase === 'play'; if (over) match.close();
     if (over || o.kind === 'end') {
       phase = 'end'; const w = match.winner; $('total').textContent = w < 0 ? 'Empate!' : `${NAMES[w]} ganhou!`; $('end').dataset.player = String(w);
-      $('summary').textContent = `${NAMES[0]}: ${plural(match.total(0))}. ${NAMES[1]}: ${plural(match.total(1))}.${over ? ' Acabou o tempo.' : ''}`; show('end'); $('again').focus({ preventScroll: true }); return hud();
+      $('summary').textContent = `${NAMES[0]}: ${plural(match.total(0))}. ${NAMES[1]}: ${plural(match.total(1))}.${over ? ' Acabou o tempo.' : ''}${pay(w)}`; show('end'); $('again').focus({ preventScroll: true }); return hud();
     }
     turn();
     if (o.kind === 'again') { phase = 'return'; since = performance.now(); return hud(); }
-    if (o.kind === 'order') return handOver(o.first === undefined ? 'Sua vez no tira-início. Jogue de trás da linha.' : `Você começa: ${o.more ? 'tirou mais do círculo' : 'chegou mais perto'}. Tirou e saiu do círculo, joga de novo.`);
+    if (o.kind === 'order') {
+      if (o.first === undefined) return handOver(`${NAMES[o.who]} ${o.gap! <= 0 ? 'parou dentro do círculo' : `parou a ${cm(o.gap!)} do círculo`}. Sua vez: pare o mais perto que der, sem entrar.`);
+      const back = match.rest.flatMap((r, p) => r || p === match.who ? [] : [NAMES[p]]);
+      return handOver(`Você começa${match.rest[match.who] ? ': parou mais perto. Jogue de onde sua jogadeira está' : ', da linha: todos pararam dentro'}.${back.length && match.rest[match.who] ? ` ${back.join(' e ')} parou dentro: volta para a linha e joga por último.` : ''} Agora vale tirar e matar.`);
+    }
     const rival = NAMES[o.who], where = match.rest[match.who] ? 'Você joga de onde sua jogadeira parou.' : 'Você joga de trás da linha.';
     const lost = wiped ? ' Sua Mão Firme zerou: o outro tirou duas na mesma vez.' : ''; wiped = false;
     const fell = sunk ? ` Ele empurrou sua jogadeira para dentro${sent ? `: você devolveu ${plural(sent)}` : ''}.` : ''; sunk = false; sent = 0;
@@ -215,10 +234,10 @@ async function run() {
   function pull(e: PointerEvent, up = false) {
     if (!finger) return; const list = up ? [] : e.getCoalescedEvents?.() ?? []; let go = false;
     for (const s of list.length ? list : [e]) if (go = up ? finger.up(s.clientX, s.clientY, s.timeStamp) : finger.move(s.clientX, s.clientY, s.timeStamp)) break;
-    power = finger.power; cock = finger.cock; angle = pressAngle - finger.side * FINE;
+    power = within(finger.power); cock = finger.cock; angle = pressAngle - finger.side * FINE;
     if (go) shoot(); else if (up) cancel(); else { coach(); raise(); gauge(); click(); } dirty = true;
   }
-  function tremor(now: number) { shake = firm ? 0 : sway(power, (now - press) / 1000, gentle, standing[match.who]) * match.shooter().body.sway; raise(); }
+  function tremor(now: number) { shake = firm ? 0 : sway(power / match.limit(), (now - press) / 1000, gentle, standing[match.who]) * match.shooter().body.sway; raise(); }
   function shoot() { since = performance.now(); tremor(since); lean = match.aid(angle + shake, power, firm, standing[match.who], held[match.who]); snapping = finger?.pushing ? 16 : 55; phase = 'flick'; gauge(); hud(); }
   const cancel = () => { pointer = null; if (phase === 'charge') { phase = 'aim'; shake = 0; raise(); power = 0; gauge(); hud(); shadows = true; } };
   canvas.addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; pointer = e.pointerId; canvas.setPointerCapture(pointer); if (onHand(e.clientX, e.clientY)) grab(e); else { mode = 'look'; swing = null; downX = e.clientX; downY = e.clientY; } });
@@ -236,7 +255,7 @@ async function run() {
     if (pointer !== null || phase !== 'aim' && phase !== 'charge') return; const rival = match.rest[1 - match.who];
     if (e.key === 'Escape') cancel();
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { swing = null; angle += (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey || phase === 'charge' ? .004 : .03); raise(); dirty = shadows = true; }
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (phase === 'aim') { if (e.key === 'ArrowDown') return; arm(); } power = cock = clamp(power + (e.key === 'ArrowUp' ? .05 : -.05)); if (power < .05) cancel(); coach(); gauge(); dirty = true; }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (phase === 'aim') { if (e.key === 'ArrowDown') return; arm(); } power = cock = within(clamp(power + (e.key === 'ArrowUp' ? .05 : -.05))); if (power < .05) cancel(); coach(); gauge(); dirty = true; }
     else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); if (!e.repeat && phase === 'charge' && power) shoot(); }
     else if (e.key === 'c' || e.key === 'C') stance(!standing[match.who]);
     else if (e.key === '1' || e.key === '2' || e.key === '3') hold(['reto', 'volta', 'curva'][Number(e.key) - 1]);
@@ -250,12 +269,13 @@ async function run() {
   $('rules').onclick = () => rules(!!$('rulebook').hidden);
   $('help').onclick = () => { help = !help; assist(); try { localStorage.setItem('teco.ajuda', help ? '1' : '0'); } catch { /* sem armazenamento */ } };
   $('firm').onclick = () => { if (!match.canFirm || phase !== 'aim') return; firm = !firm; $('firm').blur(); hud(); };
+  if (query.has('dono')) openOwner();
   $('reset').onclick = menu; $('sound').onclick = () => $('sound').setAttribute('aria-pressed', String(sound.toggle()));
   document.querySelectorAll<HTMLButtonElement>('[data-stake]').forEach(b => b.onclick = () => void choose(Number(b.dataset.stake)));
   $('last').onclick = () => { const last = recall(); if (last && !picker.open) begin(last.stake, last.people); };
   $('go').onclick = () => { if (phase !== 'pass') return; (document.activeElement as HTMLElement | null)?.blur(); show(null); phase = 'return'; since = performance.now(); hud(); };
   $('resume').onclick = () => { if (!resume) return; phase = resume; resume = null; (document.activeElement as HTMLElement | null)?.blur(); show(phase === 'pass' ? 'pass' : null); shadows = true; hud(); };
-  $('again').onclick = () => start(match.stake); $('change').onclick = menu;
+  $('again').onclick = () => start(asked); $('change').onclick = menu;
   addEventListener('resize', resize); addEventListener('visibilitychange', () => { if (document.hidden) sound.rolling(0); });
   // O celular pode tirar a placa de vídeo de uma aba que ficou no fundo. Ao devolver, só as texturas geradas nela precisam ser refeitas: a partida continua.
   let gone = 0; canvas.addEventListener('webglcontextlost', () => { delete loading.dataset.result; loading.querySelector('span')!.textContent = 'Voltando para a rua…'; gone = window.setTimeout(() => fail('O celular fechou o 3D.'), 6000); });
@@ -268,7 +288,7 @@ async function run() {
       const want = +standing[match.who]; if (tall !== want) { tall = clamp(tall + Math.sign(want - tall) * dt / .3); raise(); dirty = shadows = true; }
       if (swing) { const t = clamp((now - swing.at) / 350); angle = mix(swing.from, swing.to, ease(t)); if (t === 1) { angle = wrap(angle); swing = null; } raise(); dirty = shadows = true; }
     }
-    if (phase === 'charge' && finger?.rest(now)) { power = finger.power; angle = pressAngle - finger.side * FINE; coach(); gauge(); click(); }
+    if (phase === 'charge' && finger?.rest(now)) { power = within(finger.power); angle = pressAngle - finger.side * FINE; coach(); gauge(); click(); }
     if (phase === 'charge') { tremor(now); if (tilt) tilt *= Math.exp(-dt * 12); dirty = shadows = true; }
     else if (phase === 'flick') {
       dirty = shadows = true;
@@ -296,7 +316,7 @@ async function run() {
     const travel = aiming ? 0 : phase === 'return' ? 1 - ease(clamp((now - since) / 620)) : phase === 'fly' ? ease(clamp((now - since) / 620)) : 1;
     const away = phase === 'fly' ? ease(clamp((now - since - 150) / 330)) : travel;
     rig.position.set(origin.x, origin.y, origin.z); rig.rotation.y = -angle; wrist.rotation.y = -shake;
-    const snap = phase === 'fly' ? Math.min(1, (now - since) / 45) * (1 - ease(clamp((now - since - 120) / 300))) : 0, squeeze = phase === 'charge' ? power : phase === 'flick' ? power * (1 - clamp((now - since) / snapping)) : 0;
+    const snap = phase === 'fly' ? Math.min(1, (now - since) / 45) * (1 - ease(clamp((now - since - 120) / 300))) : 0, squeeze = phase === 'charge' ? power / match.limit(firm) : phase === 'flick' ? power * (1 - clamp((now - since) / snapping)) : 0;
     const bend = phase === 'charge' ? cock : phase === 'flick' ? cock * (1 - clamp((now - since) / snapping)) : 0; hand.pose(bend, snap); hand.stance(ease(tall)); const edge = calm(standing[shooter]), nervous = firm ? 0 : clamp((squeeze - edge) / (1 - edge)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
     // A mira treme na mão, não na câmera: a burquinha desliza de lado e continua alinhada, a partir do olho, com o rumo do teco.
     const low = canvas.clientHeight > canvas.clientWidth ? LOW : LOW_WIDE, view = { eye: mix(low.eye, HIGH.eye, ease(tall)), back: mix(low.back, HIGH.back, ease(tall)), pitch: mix(low.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = .7 * bend;
