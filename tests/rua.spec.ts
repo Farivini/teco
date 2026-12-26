@@ -19,7 +19,10 @@ async function flick(page: Page, power: number) {
 async function pick(page: Page) { for (const who of ['Jogador 1', 'Jogador 2']) { await expect(page.locator('#picker h1')).toHaveText(who, { timeout: 25_000 }); await page.locator('#picker .main').tap(); } }
 async function open(page: Page, query = '') {
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto('/rua.html?seed=5' + query); await expect(page.locator('#loading')).toHaveAttribute('data-result', 'ok', { timeout: 45_000 }); return errors;
+  await page.goto('/rua.html?seed=5' + query); await expect(page.locator('#loading')).toHaveAttribute('data-result', 'ok', { timeout: 45_000 });
+  // Com o online ligado, a aposta do mesmo aparelho só abre no botão.
+  if (!query.includes('debug') && await page.locator('#same-phone').isVisible()) await page.locator('#same-phone').tap();
+  return errors;
 }
 for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }]) {
   test(`rua: aposta, tira-início e passagem de vez em ${viewport.width}x${viewport.height}`, async ({ browser }) => {
@@ -222,7 +225,7 @@ test('rua: suprema trancada aparece mas não joga; com as vitórias do nick, des
 });
 test('rua: página do dono dá burquinhas; com alguém zerado o jogo é amistoso', async ({ browser }) => {
   test.setTimeout(150_000);
-  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug&dono'), owner = page.locator('#owner'), nick = page.locator('#picker .nick input'), go = page.locator('#picker .main');
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug&dono=aparelho'), owner = page.locator('#owner'), nick = page.locator('#picker .nick input'), go = page.locator('#picker .main');
   await expect(owner).toBeVisible(); await owner.locator('input').fill('Vini'); await owner.getByRole('button', { name: 'Pôr na lista' }).tap(); await owner.locator('input').fill('Bia'); await owner.getByRole('button', { name: 'Pôr na lista' }).tap(); await owner.getByRole('button', { name: 'Dar 5 para todos' }).tap(); await owner.getByRole('button', { name: 'Dar 1 para Vini' }).tap();
   await expect(owner.locator('.saco b')).toHaveText(['11', '10']); for (const b of await owner.locator('button').all()) { const r = (await b.boundingBox())!; expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(44); expect(r.x + r.width).toBeLessThanOrEqual(393); }
   for (let i = 0; i < 10; i++) await owner.getByRole('button', { name: 'Tirar 1 de Bia' }).tap(); await owner.getByRole('button', { name: 'Pronto' }).tap(); await expect(owner).toHaveCount(0);

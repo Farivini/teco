@@ -520,7 +520,8 @@ async function run() {
   $('same-phone').onclick=()=>{ localChoices=true; $('local-stake').hidden=false;document.querySelector<HTMLElement>('#menu .choice')!.hidden=false;again(); };
   if(online.enabled&&!query.has('debug')) {$('local-stake').hidden=true;document.querySelector<HTMLElement>('#menu .choice')!.hidden=true;}
 
-  if(query.has('dono')) {if(online.enabled)online.owner();else openOwner();}
+  // Com o online ligado, `?dono` cuida dos saquinhos da internet e `?dono=aparelho`, dos deste celular.
+  if(query.has('dono')) {if(online.enabled&&query.get('dono')!=='aparelho')online.owner();else openOwner();}
   else if(query.has('sala')) online.open('join',query.get('sala')!);
   // Ainda sob a tela de abertura, um quadro com tudo à vista: nenhum material fica para compilar quando a pessoa virar
   function warm() {

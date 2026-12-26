@@ -6,6 +6,8 @@ test-results/
 .env
 .env.*
 !.env.example
+# Só o endereço público do servidor do online (VITE_SALA_URL). Nunca segredo.
+!.env.production
 *.log
 .DS_Store
 

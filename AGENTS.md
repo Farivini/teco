@@ -405,3 +405,5 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - **Não testado:** celular físico, Safari, internet real, publicação na Cloudflare.
 - **Publicação:** `server/` não importa nada de fora da pasta. A `main` ainda não tem `server/`; a Cloudflare usa a branch padrão no primeiro build, que falharia por isso. O endereço `VITE_SALA_URL` é público e pode ir em `.env.production` da branch.
 - **Verificação:** build e tipos (site e servidor); física 104/104; servidor 12 verificações sem falha (vez de 60 s, partida inteira e reinício incluídos); navegador 22/22; online no navegador 1/1.
+- **Decisão de Vinicius (26/12):** deixar pronto para jogar com os primos; Codex tem acesso à conta e publica. Roteiro: `reference/online/PUBLICAR.md` (branch `codex/publicar`). Ele inclui avançar a `main`, só com os testes pela internet passando.
+- Com o online ligado, `?dono` cuida dos saquinhos da internet e `?dono=aparelho`, dos daquele celular. Os testes de navegador passam com `VITE_SALA_URL` preenchido ou vazio.
