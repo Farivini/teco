@@ -8,7 +8,7 @@ import { createMarble, type Glass } from './marble.ts';
 import { Pull } from './gesture.ts';
 import { ARM_AXIS, type Grip, gripCenter, shooterRadius, StreetHand, WRIST_AT } from './hand.ts';
 import { height, RING, TOWN } from './field.ts';
-import { AID, MOST, Match, type Outcome } from './match.ts';
+import { AID, MOST, Match, type Outcome, type Shot, type Snapshot } from './match.ts';
 import { outfits, SUPREMAS } from './shooters.ts';
 import { createPicker } from './cards.ts';
 import { duo } from './duo.ts';
@@ -23,9 +23,12 @@ import * as sound from './sound.ts';
 import { causticMap, Dust, LOOK } from './fx.ts';
 import { on } from './fx-keys.ts';
 import { createSpectatorLabels } from './spectator.ts';
+import { createOnline, type RoomState, type ServerMessage } from './online.ts';
+import { VERSION } from './version.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('view'), loading = $('loading'), query = new URLSearchParams(location.search);
+loading.dataset.version=VERSION;
 const LOCAL_PLAYERS = 2;
 const LOOKS: Glass[] = [
   { tint: 0xffc61a, ribbon: 0xd42408, clear: .62, tilt: .95, wave: .34, glow: 1 },
@@ -80,7 +83,7 @@ async function run() {
   await light; await nextFrame();
 
   /** aim…flick: na mão; fly: rolando; rest: parou; result: mostra o que aconteceu; pass: passa o celular; return: a mão volta. */
-  type Phase = 'menu' | 'pass' | 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'result' | 'return' | 'end';
+  type Phase = 'menu' | 'pass' | 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'result' | 'return' | 'end' | 'watch';
   let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9), match = new Match(seed, 3, RING, 2, AID, kit()), round: Round | undefined, last: Outcome | undefined;
   let phase: Phase = 'menu', resume: Phase | null = null, origin = { x: 0, y: 0, z: 0 };
   /** `angle` é onde o jogador mira; `shake` é o tremor somado agora. O teco sai na soma dos dois. */
@@ -97,13 +100,17 @@ async function run() {
   const plural = (n: number) => `${n} ${n === 1 ? 'burquinha' : 'burquinhas'}`;
   const show = (id: 'menu' | 'pass' | 'end' | null) => { for (const c of ['menu', 'pass', 'end']) $(c).hidden = c !== id; };
 
+  let network: RoomState | undefined, seqApplied = -1, localSeq = -1, onlineResume=false;
+  let onlineDeadlineOffset=0, acceptedSeq=-1, stateSeq=-1; let correction:Snapshot|undefined;
+  const mine=()=>!network || network.players[match.who]?.id===network.me;
+  const seated=()=>!!network?.players.some(p=>p.id===network?.me);
   function hud() {
     dirty = true; const playing = phase !== 'menu' || !!resume;
-    $('name').textContent = NAMES[match.who]; $('turn').dataset.player = String(match.who); match.rest.forEach((_,p)=> { $(`t${p}`).textContent = String(match.total(p)); });
+    $('name').textContent = network ? (mine() && phase==='aim' ? 'Sua vez' : 'Vez de '+NAMES[match.who]) : NAMES[match.who]; $('turn').dataset.player = String(match.who); match.rest.forEach((_,p)=> { $(`t${p}`).textContent = String(match.total(p)); });
     match.focus.forEach((v, p) => { const bar = $(`f${p}`); bar.setAttribute('aria-label', `Mão Firme: ${v} de ${FULL}`); [...bar.children].forEach((d, i) => d.classList.toggle('on', i < v)); });
     const spare = match.phase === 'play' ? match.limit(firm) : 1; $('force').style.setProperty('--limit', String(spare)); $('force').classList.toggle('tired', spare < .995);
     const offer = match.canFirm && (phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'return'); if (!offer && phase !== 'fly') firm = false; $('firm').hidden = !offer; $('firm').setAttribute('aria-pressed', String(firm)); $('force').classList.toggle('firm', firm);
-    document.body.classList.toggle('idle', !playing); const ready = phase === 'aim'; document.body.classList.toggle('ready', ready); document.body.classList.toggle('pulling', phase === 'charge'); coach();
+    document.body.classList.toggle('spectating', !!network && (!mine() || phase==='watch')); document.body.classList.toggle('idle', !playing); const ready = phase === 'aim'; document.body.classList.toggle('ready', ready); document.body.classList.toggle('pulling', phase === 'charge'); coach();
     $('low').setAttribute('aria-pressed', String(!standing[match.who])); $('high').setAttribute('aria-pressed', String(standing[match.who]));
     const now = held[match.who]; document.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach(b => { const curve = b.dataset.hold === 'curva', on = curve ? now === 'esquerda' || now === 'direita' : b.dataset.hold === now; b.setAttribute('aria-pressed', String(on)); if (curve) { b.textContent = on ? now === 'esquerda' ? '← Curva' : 'Curva →' : 'Curva'; b.setAttribute('aria-label', on ? `Curva para a ${now}` : 'Curva'); } });
     Object.assign(loading.dataset, { phase, who: String(match.who), stage: match.phase, shots: String(match.log.length), ring: String(match.inRing.length), totals: `${match.total(0)}-${match.total(1)}`, last: last?.kind ?? '' });
@@ -173,7 +180,7 @@ async function run() {
   async function choose(stake: number) {
     if (picker.open) return; sound.wake(); renderer.render(scene, camera); picker.show(); const list = await duo(picker, recall()?.people ?? people); picker.hide(); dirty = shadows = true; if (list) begin(stake, list);
   }
-  function begin(stake: number, list: Profile[]) { dress(list); remember({ people, stake }); again(); start(stake); }
+  function begin(stake: number, list: Profile[]) { if(network){online.close();network=undefined;} dress(list); remember({ people, stake }); again(); start(stake); }
   /** O atalho do menu: a mesma aposta, os mesmos nicks e as mesmas jogadeiras da última partida deste aparelho. Com uma partida parada, o lugar é do Continuar. */
   function again() { const last = recall(); $('last').hidden = !last || !!resume; if (last) { const [a, b] = namesOf(last.people); $('last').querySelector('small')!.textContent = `${a} e ${b}, ${last.stake} cada`; } }
   /** Aposta pedida; a que vale pode ser menor, se alguém tem menos no saquinho. Amistoso: alguém está com zero, e nada muda de dono. */
@@ -190,6 +197,7 @@ async function run() {
     phase = 'pass'; $('who').textContent = NAMES[match.who]; $('pass').dataset.player = String(match.who); $('why').textContent = text; show('pass'); $('go').focus({ preventScroll: true }); hud();
   }
   function menu() {
+    if(network){if(phase==='fly'||phase==='rest')return;online.close();network=undefined;round?.free();round=undefined;document.body.classList.remove('spectating');dress(recall()?.people??STARTERS);match=new Match(seed++,3,RING,2,AID,kit());phase='menu';resume=null;show('menu');turn();hud();return;}
     if (!['aim', 'pass', 'end'].includes(phase)) return; resume = phase === 'end' ? null : phase; phase = 'menu'; $('resume').hidden = !resume; again(); show('menu'); hud();
   }
   /** O rival perdeu a barra durante esta vez: ele fica sabendo ao receber o celular. */
@@ -206,6 +214,9 @@ async function run() {
     message([o.taken && `+${o.taken}`, o.stolen && `Levou ${o.stolen} do rival!`, push].filter(Boolean).join('  ') + (o.ready ? '  Mão Firme pronta!' : o.kind === 'again' && left ? '  Joga de novo' : ''), 1600);
   }
   function clock(seconds: number) {
+    if(network){const now=Date.now()+onlineDeadlineOffset;left=network.gameDeadline?Math.max(0,(network.gameDeadline-now)/1000):LIMIT;
+      const turnLeft=network.deadline?Math.max(0,Math.ceil((network.deadline-now)/1000)):0;
+      $('clock').textContent=`${Math.floor(left/60)}:${String(Math.floor(left%60)).padStart(2,'0')} · ${turnLeft}s`;return;}
     if (match.phase === 'play' && phase !== 'menu' && phase !== 'end') left = Math.max(0, left - seconds);
     const s = Math.ceil(left), text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if ($('clock').textContent !== text) { $('clock').textContent = text; $('clock').classList.toggle('last', s <= 60); }
     if (!left && !called && phase === 'aim') { called = true; message('Tempo! Último teco', 2200); }
@@ -258,7 +269,7 @@ async function run() {
     if (go) shoot(); else if (up) cancel(); else { coach(); raise(); gauge(); click(); } dirty = true;
   }
   function tremor(now: number) { shake = firm ? 0 : sway(power / match.limit(), (now - press) / 1000, gentle, standing[match.who]) * match.shooter().body.sway; raise(); }
-  function shoot() { since = performance.now(); tremor(since); lean = match.aid(angle + shake, power, firm, standing[match.who], held[match.who]); snapping = finger?.pushing ? 16 : 55; phase = 'flick'; gauge(); hud(); }
+  function shoot() { if(network&&(!mine()||!network.deadline||network.pending))return; since = performance.now(); tremor(since); lean = match.aid(angle + shake, power, firm, standing[match.who], held[match.who]); snapping = finger?.pushing ? 16 : 55; phase = 'flick'; gauge(); hud(); }
   const cancel = () => { pointer = null; if (phase === 'charge') { phase = 'aim'; shake = 0; raise(); power = 0; gauge(); hud(); shadows = true; } };
   canvas.addEventListener('pointerdown', e => { if (e.button !== 0 || pointer !== null || phase !== 'aim') return; pointer = e.pointerId; canvas.setPointerCapture(pointer); if (onHand(e.clientX, e.clientY)) grab(e); else { mode = 'look'; swing = null; downX = e.clientX; downY = e.clientY; } });
   // Deitado a mão fica longe dos dedões: há uma pega de cada lado, para destros e canhotos.
@@ -289,13 +300,12 @@ async function run() {
   $('rules').onclick = () => rules(!!$('rulebook').hidden);
   $('help').onclick = () => { help = !help; assist(); try { localStorage.setItem('teco.ajuda', help ? '1' : '0'); } catch { /* sem armazenamento */ } };
   $('firm').onclick = () => { if (!match.canFirm || phase !== 'aim') return; firm = !firm; $('firm').blur(); hud(); };
-  if (query.has('dono')) openOwner();
   $('reset').onclick = menu; $('sound').onclick = () => $('sound').setAttribute('aria-pressed', String(sound.toggle()));
   document.querySelectorAll<HTMLButtonElement>('[data-stake]').forEach(b => b.onclick = () => void choose(Number(b.dataset.stake)));
   $('last').onclick = () => { const last = recall(); if (last && !picker.open) begin(last.stake, last.people); };
-  $('go').onclick = () => { if (phase !== 'pass') return; (document.activeElement as HTMLElement | null)?.blur(); show(null); phase = 'return'; since = performance.now(); hud(); };
+  $('go').onclick = () => { if (phase !== 'pass' || $<HTMLButtonElement>('go').disabled) return; (document.activeElement as HTMLElement | null)?.blur(); show(null); phase = 'return'; since = performance.now(); hud(); };
   $('resume').onclick = () => { if (!resume) return; phase = resume; resume = null; (document.activeElement as HTMLElement | null)?.blur(); show(phase === 'pass' ? 'pass' : null); shadows = true; hud(); };
-  $('again').onclick = () => start(asked); $('change').onclick = menu;
+  $('again').onclick = () => { if(network) online.send({type:'again'}); else start(asked); }; $('change').onclick = menu;
   addEventListener('resize', resize); addEventListener('visibilitychange', () => { if (document.hidden) sound.rolling(0); });
   // O celular pode tirar a placa de vídeo de uma aba que ficou no fundo. Ao devolver, só as texturas geradas nela precisam ser refeitas: a partida continua.
   let gone = 0; canvas.addEventListener('webglcontextlost', () => { delete loading.dataset.result; loading.querySelector('span')!.textContent = 'Voltando para a rua…'; gone = window.setTimeout(() => fail('O celular fechou o 3D.'), 6000); });
@@ -312,7 +322,12 @@ async function run() {
     if (phase === 'charge') { tremor(now); if (tilt) tilt *= Math.exp(-dt * 12); dirty = shadows = true; }
     else if (phase === 'flick') {
       dirty = shadows = true;
-      if (now - since > snapping) { balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who], lean); sound.flick(power); dust?.flick(standing[match.who], origin.x, height(origin.x, origin.z), origin.z, power, angle); phase = 'fly'; since = now; acc = 0; hud(); }
+      if (now - since > snapping) {
+        if(network){
+          const shot:Shot={angle:Math.round(wrap(angle+shake)*1e4)/1e4,power:Math.round(power*1e3)/1e3,...(firm?{firm:true}:{}),...(standing[match.who]?{up:true}:{}),...(held[match.who]!=='reto'?{grip:held[match.who] as Exclude<Effect,'reto'>}:{})};
+          phase='watch'; hud(); online.send({type:'shot',seq:network.seq??0,shot}); return;
+        }
+        balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who], lean); sound.flick(power); dust?.flick(standing[match.who], origin.x, height(origin.x, origin.z), origin.z, power, angle); phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'fly' && round) {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
       let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve
@@ -322,8 +337,8 @@ async function run() {
       if (!round.running && now - since > 700) { phase = 'rest'; since = now; power = 0; gauge(); hud(); }
     } else if (phase === 'rest' && now - since > 350) {
       // A contagem do Round inclui a jogadeira rival; quem decide o que vale é a partida.
-      last = match.settle(); round = undefined; prepare(); phase = 'result'; since = now; shadows = true; report(last); hud();
-    } else if (phase === 'result' && now - since > (last!.kind === 'again' ? 900 : 1500)) { advance(last!); dirty = true; }
+      last = match.settle(); round = undefined; prepare(); phase = 'result'; since = now; shadows = true; report(last); hud(); if(network){if(correction){const authoritative=correction;correction=undefined;if(match.summary()!==snapshotSummary(authoritative)){syncSnapshot(authoritative);online.send({type:'seen',seq:localSeq});}}else submitSnapshot(localSeq);}
+    } else if (phase === 'result' && now - since > (last!.kind === 'again' ? 900 : 1500)) { if(network){phase='watch';hud();if(acceptedSeq===localSeq)online.send({type:'seen',seq:localSeq});}else advance(last!); dirty = true; }
     else if (phase === 'return') { dirty = shadows = true; if (now - since > 620) { phase = 'aim'; adapt(false); hud(); } }
     if (clearAt && now > clearAt) { $('message').textContent = ''; clearAt = 0; }
   }
@@ -340,7 +355,7 @@ async function run() {
     const bend = phase === 'charge' ? cock : phase === 'flick' ? cock * (1 - clamp((now - since) / snapping)) : 0; hand.pose(bend, snap); hand.stance(ease(tall)); const edge = calm(standing[shooter]), nervous = firm ? 0 : clamp((squeeze - edge) / (1 - edge)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
     // A mira treme na mão, não na câmera: a burquinha desliza de lado e continua alinhada, a partir do olho, com o rumo do teco.
     const low = canvas.clientHeight > canvas.clientWidth ? LOW : LOW_WIDE, view = { eye: mix(low.eye, HIGH.eye, ease(tall)), back: mix(low.back, HIGH.back, ease(tall)), pitch: mix(low.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = .7 * bend;
-    wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995; if (phase === 'fly' && now - since < 700) shadows = true;
+    wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995 && (!network || mine() && phase!=='watch'); if (phase === 'fly' && now - since < 700) shadows = true;
 
     // Bolinhas: da simulação enquanto há um teco em curso, da partida no resto do tempo
     balls.forEach(m => m.mesh.visible = false);
@@ -373,7 +388,8 @@ async function run() {
     const ahead = Math.max(follow.z * .3, follow.z - 38), pitch = mix(view.pitch + (portrait ? 0 : .02) + .05 * focus - tilt, .40, travel);
     camPos.set(follow.x * travel, mix(view.eye, 44 - origin.y, travel), view.back - ahead * travel).applyAxisAngle(up, -angle).add(rig.position);
     camTo.set(0, -Math.sin(pitch), -Math.cos(pitch)).applyAxisAngle(up, -angle); camera.position.copy(camPos); camera.lookAt(camTo.add(camPos));
-    camera.updateMatrixWorld(); labels(false,NAMES,balls,camera,canvas); // sem isto, a projeção abaixo usaria a câmera do quadro anterior
+    camera.updateMatrixWorld(); if(network && (!mine() || phase==='watch')) { camera.position.set(0,portrait?235:190,portrait?105:75); camera.lookAt(RING.x,0,RING.z+55); camera.updateMatrixWorld(); }
+    labels(!!network && (!mine() || phase==='watch'),NAMES,balls,camera,canvas); // sem isto, a projeção abaixo usaria a câmera do quadro anterior
     if (phase === 'aim') { compass(); locate(); }
     if (query.has('camera')) { const [x, y, z] = query.get('camera')!.split(',').map(Number); camera.position.set(x, y, z); camera.lookAt(0, 4, -22); }
     if (query.has('crop')) { const [x, y, w, h] = query.get('crop')!.split(',').map(Number); camera.setViewOffset(1672, 941, x, y, w, h); }
@@ -415,6 +431,78 @@ async function run() {
     requestAnimationFrame(frame);
   }
   if (query.has('debug')) Object.assign(window, { teco: { scene, renderer, camera, hand, sun, get match() { return match; }, turn: () => { turn(); show(null); resume = null; phase = 'aim'; hud(); } } });
+  function snapshotSummary(s:Snapshot){let h=2166136261;const raw=JSON.stringify(s);for(let i=0;i<raw.length;i++)h=Math.imul(h^raw.charCodeAt(i),16777619);return(h>>>0).toString(16).padStart(8,'0');}
+  function syncSnapshot(s:Snapshot) {
+    if(round){round.free();round=undefined;}
+    correction=undefined; match=Match.load(s); prepare(); turn(); phase='watch'; shadows=dirty=true;hud();
+  }
+  function submitSnapshot(seq:number) {
+    if(!network||seq<0||!seated()||round||match.departed.includes(network.players.findIndex(p=>p.id===network?.me)))return;
+    online.send({type:'snapshot',seq,snapshot:match.save(),summary:match.summary()});
+  }
+  function relay(m:Extract<ServerMessage,{type:'shot'|'fact'}>) {
+    if(!network||m.seq<=seqApplied)return;
+    seqApplied=localSeq=m.seq; acceptedSeq=-1;pointer=null;correction=undefined; network.deadline=undefined;network.pending={...m,player:m.type==='shot'?m.player:match.who,accepted:false};
+    if(m.type==='fact'){match.apply(m.fact);phase='watch';turn();hud();submitSnapshot(m.seq);return;}
+    if(round){round.free();round=undefined;}
+    angle=m.shot.angle; power=m.shot.power; firm=!!m.shot.firm; standing[match.who]=!!m.shot.up;tall=+standing[match.who];held[match.who]=m.shot.grip??'reto';raise();
+    balls.forEach((b,i)=>spin[i].copy(b.mesh.quaternion)); round=match.replay(m.shot); phase='fly';since=performance.now();acc=0;shadows=dirty=true;sound.flick(power);hud();
+  }
+  function onlineState(s:RoomState,initial=false) {
+    const previous=network;network=s;onlineDeadlineOffset=(s.serverNow??Date.now())-Date.now();
+    if(s.phase!=='play'){
+      if(s.snapshot&&previous?.matchId===s.matchId)syncSnapshot(s.snapshot);
+      phase=s.phase==='end'?'end':'menu';show(null);hud();return;
+    }
+    if(initial || previous?.matchId!==s.matchId) {
+      seqApplied=-1;localSeq=-1;acceptedSeq=-1;stateSeq=-1;dress(s.players.map(p=>({nick:p.nick,shooter:p.shooter})),s.stake);
+      standing=Array<boolean>(5).fill(false);held=Array<Effect>(5).fill('reto');gentle=1;friendly=!!s.friendly;resume=null;last=undefined;
+      match=new Match(s.seed!,s.stake,RING,s.players.length,AID,kit(),true);round=undefined;turn();show(null);phase='watch';
+      if(s.snapshot){syncSnapshot(s.snapshot);seqApplied=(s.seq??0)-1;}
+    }
+    if(s.pending){
+      if(s.pending.accepted&&s.snapshot){acceptedSeq=localSeq=seqApplied=s.pending.seq;if(round){correction=s.snapshot;return;}if(match.summary()!==snapshotSummary(s.snapshot))syncSnapshot(s.snapshot);if(phase!=='result')online.send({type:'seen',seq:s.pending.seq});}
+      else if(s.pending.seq>seqApplied){
+        if(s.snapshot)syncSnapshot(s.snapshot);
+        if(s.pending.shot)relay({type:'shot',seq:s.pending.seq,shot:s.pending.shot,player:s.pending.player});
+        else if(s.pending.fact)relay({type:'fact',seq:s.pending.seq,fact:s.pending.fact});
+      }
+      return;
+    }
+    // Authoritative room state opens the next turn; never play before the receipt.
+    if(s.snapshot&&((s.seq??0)>stateSeq||initial)){if(match.summary()!==snapshotSummary(s.snapshot))syncSnapshot(s.snapshot);seqApplied=(s.seq??0)-1;} stateSeq=s.seq??0;
+    if(!s.deadline){phase='watch';hud();return;}
+    if(mine()){
+      if(phase!=='aim'&&phase!=='charge'&&phase!=='flick'){turn();phase='aim';message('Sua vez!',1600);sound.cock(.6);}
+    }else{phase='watch';turn();}
+    hud();dirty=true;
+  }
+  const online=createOnline({
+    ready:()=>!$<HTMLButtonElement>('go').disabled,
+    start:s=>onlineState(s,true),
+    event:m=>{
+      if(m.type==='state'){const s={...m.state,me:m.me};if(network||s.phase==='play')onlineState(s);return;}
+      if(!network)return;
+      if(m.type==='shot'||m.type==='fact')relay(m);
+      else if(m.type==='snapshot'){if(m.seq<seqApplied)return; acceptedSeq=localSeq=seqApplied=m.seq; if(round){correction=m.snapshot;return;} const same=match.summary()===m.summary;
+        if(!same)syncSnapshot(m.snapshot); if(phase!=='result')online.send({type:'seen',seq:m.seq});
+      }else if(m.type==='requestSnapshot'){submitSnapshot(m.seq);}
+      else if(m.type==='error'&&phase==='watch'&&network.deadline&&mine()){phase='aim';hud();}
+    },
+    exit:()=>{if(network){network=undefined;round?.free();round=undefined;dress(recall()?.people??STARTERS);match=new Match(seed++,3,RING,2,AID,kit());turn();} phase='menu';show('menu');hud();},
+    pick:async(initial,purse)=>{
+      renderer.render(scene,camera);picker.show();
+      const result=await picker.ask({seat:'Sua jogadeira',note:'Saquinho online, separado deste aparelho.',profile:initial,go:'Entrar',purse:n=>({name:n,marbles:purse.marbles,wins:purse.wins})});picker.hide();dirty=shadows=true;
+      return result.back?null:result.profile;
+    }
+  });
+  $('create-room').onclick=()=>online.open('create');
+  $('join-room').onclick=()=>online.open('join');
+  $('same-phone').onclick=()=>{ $('local-stake').hidden=false;document.querySelector<HTMLElement>('#menu .choice')!.hidden=false;again(); };
+  if(online.enabled&&!query.has('debug')) {$('local-stake').hidden=true;document.querySelector<HTMLElement>('#menu .choice')!.hidden=true;}
+
+  if(query.has('dono')) {if(online.enabled)online.owner();else openOwner();}
+  else if(query.has('sala')) online.open('join',query.get('sala')!);
   // Ainda sob a tela de abertura, um quadro com tudo à vista: nenhum material fica para compilar quando a pessoa virar
   function warm() {
     const kept: [THREE.Object3D, boolean, boolean][] = []; scene.traverse(o => { kept.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });

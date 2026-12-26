@@ -34,3 +34,15 @@ test('o log reconstitui fatos, tecos e fechamento',()=>{
  for(const e of m.log){ replay.apply(e); if(replay.round)finish(replay); }
  assert.deepEqual(replay.save(),m.save());
 });
+test('a Mão Firme online zera apenas a barra do rival atingido',()=>{
+ const m=new Match(3,3,RING,5,AID,[],true);
+ m.phase='play'; let count=0;
+ for(const marble of m.marbles) {
+   if(count++>=2){marble.place='bag';marble.holder=1;marble.won=true;}
+   else Object.assign(marble,{radius:1.5,x:RING.x+20,z:RING.z-20+count*5});
+ }
+ m.rest[0]={x:70,z:-60};m.rest[1]={x:70,z:-85};m.focus.fill(3);
+ const r=m.replay({angle:0,power:.3});while(r.running)r.step();const o=m.settle();
+ assert.ok(o.stolen>=2);
+ assert.equal(m.focus[1],0);assert.deepEqual(m.focus.slice(2),[3,3,3]);
+});

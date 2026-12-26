@@ -1,4 +1,6 @@
 import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import { carving, parcel } from './src/street/hand.ts';
 import { pack } from './src/street/packed.ts';
@@ -31,7 +33,10 @@ function handsReady(): Plugin {
     buildStart() { for (const grip of ['reto', 'volta', 'curva'] as const) { const work = carving(grip, GRAIN); let next = work.next(); while (!next.done) next = work.next(); this.emitFile({ type: 'asset', name: `mao-${grip}.bin`, source: gzipSync(pack(parcel(grip, next.value)), { level: 9 }) }); } },
   };
 }
+const revision = createHash('sha256');
+for(const path of ['src/street/exact.ts','src/street/match.ts','src/street/round.ts','src/street/field.ts','src/street/nerve.ts','src/street/shooters.ts','src/street/view.ts','package-lock.json']) revision.update(readFileSync(path));
 export default defineConfig({
+  define: { __TECO_VERSION__: JSON.stringify(revision.digest('hex').slice(0,24)) },
   plugins: [physicsApart(), handsReady()], worker: { format: 'es' },
   build: { rolldownOptions: { input: { main: 'index.html', hand: 'hand.html', rua: 'rua.html' } } },
 });
