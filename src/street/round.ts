@@ -1,3 +1,4 @@
+import { atan2, cos, hypot, sin } from './exact.ts';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { ARENA, CELL, CURB, curbPath, height, solidStones, STONE_SCALE, stoneShape } from './field.ts';
 
@@ -18,7 +19,12 @@ export type Tuning = { slow: number; fast: number; roll: number; heavy: number; 
  */
 export const TUNING: Tuning = { slow: .85, fast: 8, roll: 2.5, heavy: 1, curb: .5 };
 /** Abaixo de 1, a velocidade cresce mais no começo da barra do que no fim: o teco médio já serve, e o forte acrescenta pouco. */
-const EASE = .8;
+function easePower(k: number) {
+  if (k === 0 || k === 1) return k;
+  let lo = 0, hi = 1;
+  for (let n = 0; n < 60; n++) { const m = (lo + hi) / 2, q = m * m; if (q * q * m < k) lo = m; else hi = m; }
+  const r = (lo + hi) / 2, q = r * r; return q * q;
+}
 /** Raio (cm) da jogadeira em jogo e dos três tamanhos de burquinha, com a chance de cada um. */
 export const SHOOTER_RADIUS = 1.5, SIZES = [{ radius: 1.1, chance: .3 }, { radius: 1.5, chance: .55 }, { radius: 2.25, chance: .15 }];
 export const TICK = 1 / 240;
@@ -45,8 +51,8 @@ export function deal(seed: number, count: number, ring: Ring): Target[] { const 
 export function scatter(random: () => number, radii: number[], ring: Ring, taken: Target[] = []): Target[] {
   const list: Target[] = [];
   for (let tries = 0; list.length < radii.length; tries++) {
-    const a = random() * Math.PI * 2, d = ring.radius * Math.min(.85, .5 + tries / 2000) * Math.sqrt(random()), radius = radii[list.length], t = { x: ring.x + Math.cos(a) * d, z: ring.z + Math.sin(a) * d, radius };
-    if ([...taken, ...list].every(o => Math.hypot(o.x - t.x, o.z - t.z) > o.radius + radius + .6) && solidStones.every(o => Math.hypot(o.x - t.x, o.z - t.z) > o.size + radius)) list.push(t);
+    const a = random() * Math.PI * 2, d = ring.radius * Math.min(.85, .5 + tries / 2000) * Math.sqrt(random()), radius = radii[list.length], t = { x: ring.x + cos(a) * d, z: ring.z + sin(a) * d, radius };
+    if ([...taken, ...list].every(o => hypot(o.x - t.x, o.z - t.z) > o.radius + radius + .6) && solidStones.every(o => hypot(o.x - t.x, o.z - t.z) > o.size + radius)) list.push(t);
   }
   return list;
 }
@@ -65,8 +71,8 @@ function terrain(world: RAPIER.World, bounce: number) {
   // O colisor é bem mais alto que o desenho: nem uma burquinha que saltou passa por cima.
   const path = curbPath(), tall = 600, half = CURB.width / 2;
   for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1], b = path[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < .01) continue; const nx = (b.z - a.z) / l, nz = -(b.x - a.x) / l;
-    hard.add(world.createCollider(RAPIER.ColliderDesc.cuboid((l / 2 + .6) / CM, tall / 2 / CM, half / CM).setTranslation(((a.x + b.x) / 2 + nx * half) / CM, (tall / 2 - 5) / CM, ((a.z + b.z) / 2 + nz * half) / CM).setRotation(quaternion(0, -Math.atan2(b.z - a.z, b.x - a.x), 0)).setFriction(.25).setRestitution(bounce).setRestitutionCombineRule(least)).handle);
+    const a = path[i - 1], b = path[i], l = hypot(b.x - a.x, b.z - a.z); if (l < .01) continue; const nx = (b.z - a.z) / l, nz = -(b.x - a.x) / l;
+    hard.add(world.createCollider(RAPIER.ColliderDesc.cuboid((l / 2 + .6) / CM, tall / 2 / CM, half / CM).setTranslation(((a.x + b.x) / 2 + nx * half) / CM, (tall / 2 - 5) / CM, ((a.z + b.z) / 2 + nz * half) / CM).setRotation(quaternion(0, -atan2(b.z - a.z, b.x - a.x), 0)).setFriction(.25).setRestitution(bounce).setRestitutionCombineRule(least)).handle);
   }
   return hard;
 }
@@ -87,10 +93,10 @@ let spare: ReturnType<typeof street> | undefined;
 /** Deixa pronta a cópia do próximo teco enquanto a cena está parada: na hora de soltar não há nada a montar. */
 export function prepare() { spare ??= street(); }
 /** Pontos espalhados por igual na esfera unitária (espiral de Fibonacci). */
-const BALL = Array.from({ length: 40 }, (_, i) => { const y = 1 - (i + .5) / 20, r = Math.sqrt(1 - y * y), a = i * 2.399963; return [Math.cos(a) * r, y, Math.sin(a) * r] as const; });
+const BALL = Array.from({ length: 40 }, (_, i) => { const y = 1 - (i + .5) / 20, r = Math.sqrt(1 - y * y), a = i * 2.399963; return [cos(a) * r, y, sin(a) * r] as const; });
 /** Rotação na ordem XYZ, a mesma do Three.js. */
 function quaternion(x: number, y: number, z: number) {
-  const c1 = Math.cos(x / 2), c2 = Math.cos(y / 2), c3 = Math.cos(z / 2), s1 = Math.sin(x / 2), s2 = Math.sin(y / 2), s3 = Math.sin(z / 2);
+  const c1 = cos(x / 2), c2 = cos(y / 2), c3 = cos(z / 2), s1 = sin(x / 2), s2 = sin(y / 2), s3 = sin(z / 2);
   return { x: s1 * c2 * c3 + c1 * s2 * s3, y: c1 * s2 * c3 - s1 * c2 * s3, z: c1 * c2 * s3 + s1 * s2 * c3, w: c1 * c2 * c3 - s1 * s2 * s3 };
 }
 
@@ -130,8 +136,8 @@ export class Round {
       this.handles.set(c.handle, this.bodies.length); this.bodies.push(body); this.out.push(false); this.quiet.push(0); this.speeds.push(0);
     };
     const cfg = this.world.integrationParameters; cfg.numSolverIterations = 6; cfg.maxCcdSubsteps = 4;
-    make(start, shooterRadius, GLASS * shooterRadius ** 3 * tuning.heavy);
-    for (const t of targets) make({ x: t.x, y: height(t.x, t.z) + t.radius, z: t.z }, t.radius, GLASS * t.radius ** 3 * (t.heavy ?? 1));
+    make(start, shooterRadius, GLASS * (shooterRadius * shooterRadius * shooterRadius) * tuning.heavy);
+    for (const t of targets) make({ x: t.x, y: height(t.x, t.z) + t.radius, z: t.z }, t.radius, GLASS * (t.radius * t.radius * t.radius) * (t.heavy ?? 1));
     this.world.step(); // registra os colisores antes de adormecer os alvos
     this.bodies[0].setEnabled(false); for (const b of this.bodies.slice(1)) b.sleep();
   }
@@ -140,19 +146,19 @@ export class Round {
   /** Altura (dm) do centro de uma burquinha apoiada neste ponto. */
   private floor(i: number, p: { x: number; z: number }) { return (height(p.x * CM, p.z * CM) + this.radii[i]) / CM; }
   /** Velocidade horizontal em m/s. */
-  speed(i: number) { const b = this.bodies[i]; if (!b.isEnabled()) return 0; const v = b.linvel(); return Math.hypot(v.x, v.z) / M; }
+  speed(i: number) { const b = this.bodies[i]; if (!b.isEnabled()) return 0; const v = b.linvel(); return hypot(v.x, v.z) / M; }
   get remaining() { return this.out.slice(1).filter(o => !o).length; }
 
   /** angle: 0 = -z, positivo para a direita. standing: jogado de pé, a força é a distância da queda. */
   fire(from: Vec, angle: number, power: number, standing = false, effect: Effect = 'reto') {
-    if (this.running) return false; this.effect = effect; this.live = effect !== 'reto'; this.way = { x: Math.sin(angle), z: -Math.cos(angle) };
-    const { slow } = this.tuning, fast = Math.min(this.tuning.fast, EFFECT.fast[effect === 'reto' || effect === 'volta' ? effect : 'curva']), k = Math.max(0, Math.min(1, power)), reach = (STAND.near + (STAND.far - STAND.near) * k) / 100, flight = STAND.time + STAND.longer * reach, v = (standing ? reach / flight : slow + (fast - slow) * k ** EASE) * M, b = this.bodies[0], r = this.radii[0] / CM;
+    if (this.running) return false; this.effect = effect; this.live = effect !== 'reto'; this.way = { x: sin(angle), z: -cos(angle) };
+    const { slow } = this.tuning, fast = Math.min(this.tuning.fast, EFFECT.fast[effect === 'reto' || effect === 'volta' ? effect : 'curva']), k = Math.max(0, Math.min(1, power)), reach = (STAND.near + (STAND.far - STAND.near) * k) / 100, flight = STAND.time + STAND.longer * reach, v = (standing ? reach / flight : slow + (fast - slow) * easePower(k)) * M, b = this.bodies[0], r = this.radii[0] / CM;
     b.setEnabled(true); b.setTranslation({ x: from.x / CM, y: from.y / CM, z: from.z / CM }, true); b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
     // Com a mão elevada o teco sai inclinado para baixo, para tocar o chão à mesma distância de um teco rasteiro.
     const usual = (GRIP - this.radii[0]) / 100, drop = (from.y - height(from.x, from.z) - this.radii[0]) / 100, dip = standing ? drop / flight - 9.81 * flight / 2 : .12 + Math.max(0, drop - usual) / Math.sqrt(2 * usual / 9.81);
-    b.setLinvel({ x: Math.sin(angle) * v, y: -dip * M, z: -Math.cos(angle) * v }, true);
-    const spin = standing ? .15 : .8; b.setAngvel({ x: -Math.cos(angle) * v / r * spin, y: 0, z: -Math.sin(angle) * v / r * spin }, true);
-    if (effect === 'volta') { const w = EFFECT.back * M / r, c = b.collider(0); b.setAngvel({ x: Math.cos(angle) * w, y: 0, z: Math.sin(angle) * w }, true); c.setFriction(EFFECT.slip); c.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min); }
+    b.setLinvel({ x: sin(angle) * v, y: -dip * M, z: -cos(angle) * v }, true);
+    const spin = standing ? .15 : .8; b.setAngvel({ x: -cos(angle) * v / r * spin, y: 0, z: -sin(angle) * v / r * spin }, true);
+    if (effect === 'volta') { const w = EFFECT.back * M / r, c = b.collider(0); b.setAngvel({ x: cos(angle) * w, y: 0, z: sin(angle) * w }, true); c.setFriction(EFFECT.slip); c.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min); }
     this.count = 0; this.touched.clear(); this.running = true; this.ticks = 0; this.quiet.fill(0); return true;
   }
   step() {
@@ -160,8 +166,8 @@ export class Round {
     this.ticks++;
     this.bodies.forEach((b, i) => {
       if (!b.isEnabled() || b.isSleeping()) { this.speeds[i] = 0; return; }
-      const p = b.translation(), v = b.linvel(), w = b.angvel(), s = Math.hypot(v.x, v.z);
-      this.speeds[i] = Math.hypot(v.x, v.y, v.z) / M;
+      const p = b.translation(), v = b.linvel(), w = b.angvel(), s = hypot(v.x, v.z);
+      this.speeds[i] = hypot(v.x, v.y, v.z) / M;
       if (!i && this.live && this.effect !== 'volta' && s > .3 * M) { // curva: a direção gira conforme o caminho andado
         const turn = EFFECT.bend * this.strength * s * CM * TICK * (this.effect === 'direita' ? 1 : -1), c = 1 - turn * turn / 2, n = turn; [v.x, v.z] = [v.x * c - v.z * n, v.x * n + v.z * c]; b.setLinvel(v, true);
       }
@@ -187,11 +193,11 @@ export class Round {
     this.bodies.forEach((b, i) => {
       if (!b.isEnabled()) return;
       const p = b.translation(), v = b.linvel(), x = p.x * CM, z = p.z * CM;
-      if (i && !this.out[i] && Math.hypot(x - this.ring.x, z - this.ring.z) > this.ring.radius + this.radii[i]) {
+      if (i && !this.out[i] && hypot(x - this.ring.x, z - this.ring.z) > this.ring.radius + this.radii[i]) {
         this.out[i] = true; this.hits.push({ type: 'goal', id: i, count: ++this.count });
       }
       if (b.isSleeping()) return;
-      this.quiet[i] = Math.hypot(v.x, v.y, v.z) < .018 * M ? this.quiet[i] + 1 : 0;
+      this.quiet[i] = hypot(v.x, v.y, v.z) < .018 * M ? this.quiet[i] + 1 : 0;
       if (this.quiet[i] > 16) { b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); b.sleep(); } else still = false;
     });
     if (still || this.ticks > 240 * 12) this.running = false;
@@ -202,11 +208,11 @@ export class Round {
     const pull = EFFECT.pull * this.strength * M, x = v.x * EFFECT.keep - this.way.x * pull, z = v.z * EFFECT.keep - this.way.z * pull; b.setLinvel({ x, y: Math.min(v.y, 0), z }, true); b.setAngvel({ x: z / r, y: 0, z: -x / r }, true);
   }
   /** Direção do meio do círculo: a mira parte daqui e o jogador escolhe o alvo. */
-  center(from: Vec) { return Math.atan2(this.ring.x - from.x, from.z - this.ring.z); }
+  center(from: Vec) { return atan2(this.ring.x - from.x, from.z - this.ring.z); }
   /** Direção do alvo restante mais próximo. */
   aim(from: Vec) {
     let best = Infinity, angle = 0;
-    for (let i = 1; i < this.bodies.length; i++) { if (this.out[i]) continue; const p = this.position(i), d = Math.hypot(p.x - from.x, p.z - from.z); if (d < best) { best = d; angle = Math.atan2(p.x - from.x, from.z - p.z); } }
+    for (let i = 1; i < this.bodies.length; i++) { if (this.out[i]) continue; const p = this.position(i), d = hypot(p.x - from.x, p.z - from.z); if (d < best) { best = d; angle = atan2(p.x - from.x, from.z - p.z); } }
     return angle;
   }
   free() { this.queue.free(); this.world.free(); }

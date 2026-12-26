@@ -1,3 +1,4 @@
+import { asin, atan2, cos, hypot, sin } from './exact.ts';
 import { height, lift, LINE, room, solidStones } from './field.ts';
 import { dice, drawSize, EFFECT, GRIP, Round, scatter, STAND, TUNING, type Effect, type Ring, type Target, type Vec } from './round.ts';
 import { FIRM, FULL, reach, tire } from './nerve.ts';
@@ -96,17 +97,17 @@ export class Match {
     // Tirar burquinha só ajuda quem ainda pode passar o rival tirando; para os outros, esvaziar o círculo apressa a derrota.
     const shot = round4(angle), ring = this.inRing, s = this.spot(), bow = effect === 'direita' ? 1 : effect === 'esquerda' ? -1 : 0, open = mine + ring.length > best, rivals = this.rivals();
     let off = Infinity, span = 0;
-    for (const t of [...(open ? ring : []), ...rivals.map(p => this.rest[p]!)]) { const x = t.x - s.x, z = t.z - s.z, to = Math.atan2(x, -z) - bow * Math.asin(Math.min(.9, EFFECT.bend * this.shooter().body.effect * Math.hypot(x, z) / 2)) - shot, d = Math.atan2(Math.sin(to), Math.cos(to)); if (Math.abs(d) < Math.abs(off)) { off = d; span = Math.hypot(x, z); } }
+    for (const t of [...(open ? ring : []), ...rivals.map(p => this.rest[p]!)]) { const x = t.x - s.x, z = t.z - s.z, to = atan2(x, -z) - bow * asin(Math.min(.9, EFFECT.bend * this.shooter().body.effect * hypot(x, z) / 2)) - shot, d = atan2(sin(to), cos(to)); if (Math.abs(d) < Math.abs(off)) { off = d; span = hypot(x, z); } }
     if (Math.abs(off) > near * DEG) return 0;
     // Experimenta o teco como veio e, se der errado, no rumo do alvo e meio caminho para cada lado.
     // O limite de passos (e não de tempo, para dar igual em qualquer aparelho) evita que a conta apareça como uma travada na hora de soltar.
     firm &&= this.canFirm; const most = cap * DEG, force = round3(Math.min(power, this.limit(firm))); let steps = budget;
     for (const turn of [0, Math.max(-most, Math.min(most, off)), most / 2, -most / 2].map(round4)) {
-      const r = this.launch(shot + turn, force, firm, standing, effect), inside = (i: number) => { const p = r.position(i); return Math.hypot(p.x - this.ring.x, p.z - this.ring.z) <= this.ring.radius; };
+      const r = this.launch(shot + turn, force, firm, standing, effect), inside = (i: number) => { const p = r.position(i); return hypot(p.x - this.ring.x, p.z - this.ring.z) <= this.ring.radius; };
       const won = () => rivals.some((p, i) => r.touched.has(i + 1) && this.spoils(p).length) || open && r.out.some((o, i) => o && i > rivals.length);
       for (let n = 0; r.running && n < 300 && steps; n++, steps--) { // basta ver até a jogadeira deixar o alvo e o círculo para trás, com o resto decidido
         r.step(); if (r.ticks % 12) continue; const p = r.position(0), v = r.bodies[0].linvel(), x = p.x - this.ring.x, z = p.z - this.ring.z;
-        if (Math.hypot(x, z) > this.ring.radius + 4 && x * v.x + z * v.z > 0 && (won() || Math.hypot(p.x - s.x, p.z - s.z) > span + 15 && r.bodies.every((_, i) => !i || !r.speed(i)))) break;
+        if (hypot(x, z) > this.ring.radius + 4 && x * v.x + z * v.z > 0 && (won() || hypot(p.x - s.x, p.z - s.z) > span + 15 && r.bodies.every((_, i) => !i || !r.speed(i)))) break;
       }
       const good = !inside(0) && (won() || rivals.some((_, i) => inside(i + 1))); r.free();
       if (good) return turn; if (!steps) break;
@@ -134,7 +135,7 @@ export class Match {
   /** As burquinhas que este jogador ganhou na partida e ainda tem: é o que perde se acertarem a jogadeira dele. */
   private spoils(p: number) { return this.marbles.filter(m => m.place === 'bag' && m.won && m.holder === p); }
   settle(): Outcome {
-    const round = this.round!, who = this.who, p = round.position(0), gap = Math.hypot(p.x - this.ring.x, p.z - this.ring.z), inside = gap <= this.ring.radius, taken: Marble[] = [];
+    const round = this.round!, who = this.who, p = round.position(0), gap = hypot(p.x - this.ring.x, p.z - this.ring.z), inside = gap <= this.ring.radius, taken: Marble[] = [];
     let kind: Outcome['kind'], stolen = 0, touched = false, first: number | undefined; const fallen: number[] = [];
     this.round = undefined;
     if (this.phase === 'order') {
@@ -148,7 +149,7 @@ export class Match {
     this.ids.forEach((id, body) => {
       if (!body) return; const at = round.position(body);
       if (id < this.players) { // jogadeira rival, talvez empurrada
-        if (Math.hypot(at.x - this.ring.x, at.z - this.ring.z) <= this.ring.radius) fallen.push(id); else this.rest[id] = { x: at.x, z: at.z };
+        if (hypot(at.x - this.ring.x, at.z - this.ring.z) <= this.ring.radius) fallen.push(id); else this.rest[id] = { x: at.x, z: at.z };
         if (!round.touched.has(body)) return; touched = true;
         for (const m of this.spoils(id)) { m.holder = who; stolen++; }
       } else { const m = this.marbles[id - this.players]; if (round.out[body]) taken.push(m); else { m.x = at.x; m.z = at.z; } }
@@ -178,8 +179,8 @@ export class Match {
   private clear(x: number, z: number) {
     const r = this.shooter().body.radius, dx = x - this.ring.x, dz = z - this.ring.z;
     for (let i = 0; i < 120; i++) {
-      const a = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * .03, c = Math.cos(a), s = Math.sin(a), at = { x: this.ring.x + dx * c - dz * s, z: this.ring.z + dx * s + dz * c };
-      if (this.rivals().every(p => Math.hypot(this.rest[p]!.x - at.x, this.rest[p]!.z - at.z) > r + this.shooters[p].body.radius + .2) && (!i || room(at.x, at.z) > r && solidStones.every(o => Math.hypot(o.x - at.x, o.z - at.z) > o.size + r))) return at;
+      const a = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * .03, c = cos(a), s = sin(a), at = { x: this.ring.x + dx * c - dz * s, z: this.ring.z + dx * s + dz * c };
+      if (this.rivals().every(p => hypot(this.rest[p]!.x - at.x, this.rest[p]!.z - at.z) > r + this.shooters[p].body.radius + .2) && (!i || room(at.x, at.z) > r && solidStones.every(o => hypot(o.x - at.x, o.z - at.z) > o.size + r))) return at;
     }
     return { x, z };
   }
