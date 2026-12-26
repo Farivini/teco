@@ -22,10 +22,11 @@ import { calm, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
 import { causticMap, Dust, LOOK } from './fx.ts';
 import { on } from './fx-keys.ts';
+import { createSpectatorLabels } from './spectator.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('view'), loading = $('loading'), query = new URLSearchParams(location.search);
-const PLAYERS = 2;
+const LOCAL_PLAYERS = 2;
 const LOOKS: Glass[] = [
   { tint: 0xffc61a, ribbon: 0xd42408, clear: .62, tilt: .95, wave: .34, glow: 1 },
   { tint: 0x1f9420, ribbon: 0xf3efd2, clear: .95, tilt: -.12, wave: .42, glow: .9 },
@@ -69,7 +70,7 @@ async function run() {
   const rig = new THREE.Group(), wrist = new THREE.Group(); hand.root.position.set(-gripCenter.x, 0, -gripCenter.z); wrist.add(hand.root); rig.add(wrist); scene.add(rig);
   let people: Profile[] = recall()?.people ?? STARTERS, NAMES = namesOf(people); const kit = () => people.map(p => p.shooter);
   /** Uma malha por jogadeira e depois uma por burquinha, na mesma numeração de `Match.ids`. */
-  const balls = [...outfits(kit()).map(o => o.look), ...Array.from({ length: MOST * PLAYERS }, (_, i) => LOOKS[(i + 3 * Math.floor(i / MOST)) % LOOKS.length])].map(createMarble); balls.forEach(m => scene.add(m.mesh));
+  const balls = [...outfits(kit()).map(o => o.look), ...Array.from({ length: MOST * LOCAL_PLAYERS }, (_, i) => LOOKS[(i + 3 * Math.floor(i / MOST)) % LOOKS.length])].map(createMarble); balls.forEach(m => scene.add(m.mesh));
   const dots = Array.from({ length: 4 }, (_, i) => { const m = new THREE.Mesh(new THREE.CircleGeometry(.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3cf', transparent: true, opacity: i ? .96 : .6, toneMapped: false, fog: false, depthWrite: false })); scene.add(m); return m; });
   const camera = new THREE.PerspectiveCamera(FOV.landscape, 1, 2, 60000);
   // A placa de vídeo compila tudo de uma vez, em segundo plano se o aparelho deixar; a pele entra por uma malha de mentira
@@ -85,7 +86,7 @@ async function run() {
   /** `angle` é onde o jogador mira; `shake` é o tremor somado agora. O teco sai na soma dos dois. */
   let shake = 0, firm = false, gentle = 1; /** ver AID em match.ts; calculado durante o estalo do dedão */ let lean = 0;
   /** Postura escolhida por cada um, e a transição entre elas: 0 agachado, 1 de pé. */
-  const standing = [false, false], held: Effect[] = ['reto', 'reto']; let tip = ''; let tall = 0, tilt = 0, focus = 0, swing: { from: number; to: number; at: number } | null = null;
+  let standing = Array<boolean>(5).fill(false), held: Effect[] = Array<Effect>(5).fill('reto'); let tip = ''; let tall = 0, tilt = 0, focus = 0, swing: { from: number; to: number; at: number } | null = null;
   /** Dedo na tela: girando o corpo ou puxando a mão. `cock` é quanto o dedão está armado. */
   let mode: 'look' | 'pull' = 'look', finger: Pull | undefined, cock = 0, notch = 0, snapping = 55;
   let help = false; try { help = localStorage.getItem('teco.ajuda') === '1'; } catch { /* sem armazenamento */ }
@@ -98,7 +99,7 @@ async function run() {
 
   function hud() {
     dirty = true; const playing = phase !== 'menu' || !!resume;
-    $('name').textContent = NAMES[match.who]; $('turn').dataset.player = String(match.who); $('t0').textContent = String(match.total(0)); $('t1').textContent = String(match.total(1));
+    $('name').textContent = NAMES[match.who]; $('turn').dataset.player = String(match.who); match.rest.forEach((_,p)=> { $(`t${p}`).textContent = String(match.total(p)); });
     match.focus.forEach((v, p) => { const bar = $(`f${p}`); bar.setAttribute('aria-label', `Mão Firme: ${v} de ${FULL}`); [...bar.children].forEach((d, i) => d.classList.toggle('on', i < v)); });
     const spare = match.phase === 'play' ? match.limit(firm) : 1; $('force').style.setProperty('--limit', String(spare)); $('force').classList.toggle('tired', spare < .995);
     const offer = match.canFirm && (phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'return'); if (!offer && phase !== 'fly') firm = false; $('firm').hidden = !offer; $('firm').setAttribute('aria-pressed', String(firm)); $('force').classList.toggle('firm', firm);
@@ -141,13 +142,32 @@ async function run() {
   }
   const picker = createPicker(renderer);
   /** Nome e cor de cada um no placar. */
-  function paint() {
+  function scoreSeats(n: number) {
+    const points = $('points'); points.classList.toggle('many', n > 2);
+    for (let p=2;p<5;p++) {
+      const id=`t${p}`; let side=document.getElementById(id)?.parentElement;
+      if (!side && p<n) {
+        side=document.createElement('span'); side.className='side'; side.dataset.extra='true';
+        const who=document.createElement('span'); who.className='who'; const total=document.createElement('b'); total.id=id; total.textContent='0';
+        const focus=document.createElement('span'); focus.className='focus'; focus.id=`f${p}`; focus.setAttribute('role','img');
+        for(let i=0;i<3;i++)focus.append(document.createElement('i')); side.append(who,total,focus); points.append(side);
+      }
+      if(side)side.hidden=p>=n;
+    }
+  }
+  function paint() { scoreSeats(people.length);
     outfits(kit()).forEach(({ ink }, p) => document.body.style.setProperty(`--p${p}`, ink)); document.querySelectorAll<HTMLElement>('#points .who').forEach((e, p) => { e.textContent = NAMES[p]; }); document.querySelectorAll('#points .ball').forEach((e, p) => e.setAttribute('aria-label', NAMES[p]));
   }
   /** Quem joga agora. A bolinha nova compila com o cartão da vez na frente, e só então a velha sai: assim o que as duas têm em comum não é refeito. */
-  function dress(list: Profile[]) {
-    const before = outfits(kit()); people = list; NAMES = namesOf(people); paint();
-    outfits(kit()).forEach(({ look }, p) => { if (look === before[p].look) return; const old = balls[p].mesh; balls[p] = createMarble(look); scene.add(balls[p].mesh); void renderer.compileAsync(balls[p].mesh, camera, scene).then(() => (old.material as THREE.Material).dispose()); scene.remove(old); });
+  function dress(list: Profile[], stake = MOST) {
+    const before = outfits(kit()), count=people.length; people = list; NAMES = namesOf(people); paint();
+    const desired = list.length + list.length * stake;
+    if (count !== list.length || balls.length !== desired) {
+      balls.forEach(({mesh})=> { scene.remove(mesh); (mesh.material as THREE.Material).dispose(); });
+      balls.splice(0,balls.length,...[...outfits(kit()).map(o=>o.look),...Array.from({length:list.length*stake},(_,i)=>LOOKS[(i+3*Math.floor(i/stake))%LOOKS.length])].map(createMarble));
+      balls.forEach(m=>scene.add(m.mesh)); spin=balls.map(()=>new THREE.Quaternion()); return;
+    }
+    outfits(kit()).forEach(({ look }, p) => { if (look === before[p]?.look) return; const old = balls[p].mesh; balls[p] = createMarble(look); scene.add(balls[p].mesh); void renderer.compileAsync(balls[p].mesh, camera, scene).then(() => (old.material as THREE.Material).dispose()); scene.remove(old); });
   }
   /** Aposta escolhida: cada um põe o nick e pega a cartinha, e a partida começa. Voltar no primeiro devolve ao menu, sem perder a partida em andamento. */
   async function choose(stake: number) {
@@ -252,7 +272,7 @@ async function run() {
   canvas.addEventListener('pointercancel', cancel); canvas.addEventListener('lostpointercapture', e => { if (pointer === e.pointerId) cancel(); }); addEventListener('blur', cancel);
   // Teclado: setas viram e dão força, espaço solta, Esc desiste, C muda a postura, 1 a 3 a pegada (3 de novo troca o lado), Q alterna rival e círculo
   addEventListener('keydown', e => {
-    if (pointer !== null || phase !== 'aim' && phase !== 'charge') return; const rival = match.rest[1 - match.who];
+    if (pointer !== null || phase !== 'aim' && phase !== 'charge') return; const rival = match.rest[nextRival()];
     if (e.key === 'Escape') cancel();
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { swing = null; angle += (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey || phase === 'charge' ? .004 : .03); raise(); dirty = shadows = true; }
     else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (phase === 'aim') { if (e.key === 'ArrowDown') return; arm(); } power = cock = within(clamp(power + (e.key === 'ArrowUp' ? .05 : -.05))); if (power < .05) cancel(); coach(); gauge(); dirty = true; }
@@ -263,7 +283,7 @@ async function run() {
   });
   $('low').onclick = () => stance(false); $('high').onclick = () => stance(true);
   document.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach(b => b.onclick = () => { hold(b.dataset.hold!); b.blur(); });
-  $('toRival').onclick = () => { const r = match.rest[1 - match.who]; if (r) turnTo(facing(r)); }; $('toRing').onclick = () => turnTo(facing(RING));
+  $('toRival').onclick = () => { const r = match.rest[nextRival(true)]; if (r) turnTo(facing(r)); }; $('toRing').onclick = () => turnTo(facing(RING));
   const assist = () => $('help').setAttribute('aria-pressed', String(help)); assist();
   const rules = (open: boolean) => { $('rulebook').hidden = !open; $('rules').setAttribute('aria-expanded', String(open)); $('rules').textContent = open ? 'Fechar regras' : 'Ver regras'; if (open) $('rules').scrollIntoView({ block: 'start' }); };
   $('rules').onclick = () => rules(!!$('rulebook').hidden);
@@ -282,7 +302,7 @@ async function run() {
   canvas.addEventListener('webglcontextrestored', () => { clearTimeout(gone); gone = 0; try { bakeLight(); warm(); picker.tick(performance.now(), true); dirty = shadows = true; loading.dataset.result = 'ok'; } catch { location.reload(); } });
 
   /** Giro de cada bolinha quando o teco começou: a simulação parte sempre do zero. */
-  const spin = balls.map(() => new THREE.Quaternion());
+  let spin = balls.map(() => new THREE.Quaternion());
   function update(now: number, dt: number) {
     if (phase === 'aim' || phase === 'charge') {
       const want = +standing[match.who]; if (tall !== want) { tall = clamp(tall + Math.sign(want - tall) * dt / .3); raise(); dirty = shadows = true; }
@@ -296,7 +316,7 @@ async function run() {
     } else if (phase === 'fly' && round) {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
       let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve
-      for (const h of round.hits.splice(0)) if (h.type === 'glass') loud = Math.max(loud, h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (h.type === 'dirt') sound.dirt(h.speed); else if (h.type === 'goal' && match.ids[h.id] >= PLAYERS) sound.goal(h.count);
+      for (const h of round.hits.splice(0)) if (h.type === 'glass') loud = Math.max(loud, h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (h.type === 'dirt') sound.dirt(h.speed); else if (h.type === 'goal' && match.ids[h.id] >= match.players) sound.goal(h.count);
       if (loud) sound.glass(loud);
       sound.rolling(round.running ? round.speed(0) : 0);
       if (!round.running && now - since > 700) { phase = 'rest'; since = now; power = 0; gauge(); hud(); }
@@ -308,7 +328,7 @@ async function run() {
     if (clearAt && now > clearAt) { $('message').textContent = ''; clearAt = 0; }
   }
   const camPos = new THREE.Vector3(), camTo = new THREE.Vector3(), offset = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), turned = new THREE.Quaternion();
-  let shooter = 0;
+  let shooter = 0; const labels=createSpectatorLabels();
   function place(now: number, dt: number) {
     const aiming = phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'menu', portrait = camera.aspect < .85;
     if (aiming || phase === 'return') shooter = match.who;
@@ -334,7 +354,7 @@ async function run() {
       });
     } else {
       const ground = (id: number, x: number, z: number, r: number) => { const { mesh } = balls[id]; mesh.visible = true; mesh.position.set(x, height(x, z) + r, z); mesh.scale.setScalar(r); };
-      for (const m of match.inRing) ground(PLAYERS + m.id, m.x, m.z, m.radius);
+      for (const m of match.inRing) ground(match.players + m.id, m.x, m.z, m.radius);
       const held = aiming || phase === 'return'; match.rest.forEach((s, p) => { if (s && !(held && p === match.who)) ground(p, s.x, s.z, match.shooter(p).body.radius); });
       if (held) { const { mesh } = balls[match.who]; mesh.visible = true; mesh.position.copy(offset.set(tremble + slide, gripCenter.y, drawn)).applyAxisAngle(up, -angle).add(rig.position); mesh.scale.setScalar(shooterRadius * (phase === 'return' ? Math.max(.001, 1 - travel) : 1)); mesh.quaternion.copy(turned.setFromAxisAngle(up, -angle)); }
     }
@@ -353,17 +373,25 @@ async function run() {
     const ahead = Math.max(follow.z * .3, follow.z - 38), pitch = mix(view.pitch + (portrait ? 0 : .02) + .05 * focus - tilt, .40, travel);
     camPos.set(follow.x * travel, mix(view.eye, 44 - origin.y, travel), view.back - ahead * travel).applyAxisAngle(up, -angle).add(rig.position);
     camTo.set(0, -Math.sin(pitch), -Math.cos(pitch)).applyAxisAngle(up, -angle); camera.position.copy(camPos); camera.lookAt(camTo.add(camPos));
-    camera.updateMatrixWorld(); // sem isto, a projeção abaixo usaria a câmera do quadro anterior
+    camera.updateMatrixWorld(); labels(false,NAMES,balls,camera,canvas); // sem isto, a projeção abaixo usaria a câmera do quadro anterior
     if (phase === 'aim') { compass(); locate(); }
     if (query.has('camera')) { const [x, y, z] = query.get('camera')!.split(',').map(Number); camera.position.set(x, y, z); camera.lookAt(0, 4, -22); }
     if (query.has('crop')) { const [x, y, w, h] = query.get('crop')!.split(',').map(Number); camera.setViewOffset(1672, 941, x, y, w, h); }
     sun.target.position.set(origin.x + 2 * Math.sin(-angle), origin.y, origin.z + 2 * Math.cos(angle)); sun.position.copy(SUN).multiplyScalar(100).add(sun.target.position);
   }
   /** Setas na borda para o que ficou fora do quadro: a jogadeira rival e o círculo. */
+  let rivalIndex=-1;
+  function nextRival(cycle=false) {
+    const candidates=match.rest.flatMap((r,p)=>r && p!==match.who ? [p] : []);
+    if(!candidates.length)return (match.who+1)%match.players;
+    if(!candidates.includes(rivalIndex))rivalIndex=candidates[0];
+    else if(cycle)rivalIndex=candidates[(candidates.indexOf(rivalIndex)+1)%candidates.length];
+    return rivalIndex;
+  }
   function compass() {
-    const half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect), rival = match.rest[1 - match.who];
+    const half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect), rival = match.rest[nextRival()];
     for (const [id, target] of [['toRival', rival], ['toRing', RING]] as const) { const d = target ? wrap(facing(target) - angle) : 0, side = !target || Math.abs(d) < half * .92 ? '' : d < 0 ? 'left' : 'right', e = $(id); if (e.dataset.side !== side) { e.dataset.side = side; e.hidden = !side; } }
-    $('toRival').dataset.player = String(1 - match.who);
+    $('toRival').dataset.player = String(nextRival());
   }
   const pace: number[] = [];
   /** Resolução conforme o ritmo do último teco, ou da chegada da mão antes do primeiro. Só muda entre jogadas: realocar a imagem no meio do movimento dá engasgo. */

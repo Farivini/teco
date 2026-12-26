@@ -60,3 +60,12 @@ button:focus-visible{outline:.2em solid #ffd471;outline-offset:.15em}
 
 /* O botão da Mão Firme ocupa a linha do texto de ajuda. */
 #firm:not([hidden])~#hint{display:none}
+
+/* Lugares extras só no online; os dois do jogo local ficam como eram. */
+#points.many { display:flex; flex-wrap:wrap; gap:6px; max-width:calc(100vw - 24px); justify-content:center }
+#points.many .side { min-width:0; max-width:74px }
+#points.many .who { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#points.many .ball {display:none}
+#spectator-names {position:fixed; inset:0; pointer-events:none; z-index:2}
+#spectator-names span {position:absolute; left:0; top:0; padding:3px 6px; border-radius:8px; background:#24180dbb; color:#fff3cd; font-size:11px; white-space:nowrap; max-width:85px; overflow:hidden; text-overflow:ellipsis}
+body.spectating #force, body.spectating #hold, body.spectating #stance, body.spectating #toRival, body.spectating #toRing, body.spectating #grip, body.spectating #gripLeft, body.spectating #firm, body.spectating #hint {display:none !important}

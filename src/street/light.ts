@@ -4,7 +4,7 @@ import { on } from './fx-keys.ts';
 
 /** Fim de tarde: sol baixo, à esquerda e um pouco à frente do jogador. */
 export const SUN = new THREE.Vector3(-.66, .66, -.36).normalize();
-export const MAX_MARBLES = 16;
+export const MAX_MARBLES = 20;
 export const shared = {
   tNoise: { value: null as THREE.Texture | null }, tSkin: { value: null as THREE.Texture | null }, tDapple: { value: null as THREE.Texture | null }, tWrinkle: { value: null as THREE.Texture | null }, tGround: { value: null as THREE.Texture | null }, tCaustic: { value: null as THREE.Texture | null },
   sunDir: { value: SUN },
