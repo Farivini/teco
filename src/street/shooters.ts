@@ -36,7 +36,14 @@ export const SHOOTERS: Shooter[] = [
 export const density = (b: Body) => b.mass * (SHOOTER_RADIUS / b.radius) ** 3;
 
 /** Cor e desenho de cada jogador. Se o segundo escolheu a mesma do primeiro, a dele vai na cor reserva; na física as duas são iguais. */
-export const outfits = (kit: ShooterId[]) => kit.map((id, p) => { const s = shooterOf(id); return kit.indexOf(id) < p ? s.spare : { look: s.look, ink: s.ink }; });
+export const outfits = (kit: ShooterId[]) => {
+  const used = new Set<unknown>();
+  return kit.map((id, p) => {
+    const s = shooterOf(id), own = kit.indexOf(id) < p ? s.spare : { look: s.look, ink: s.ink };
+    // Com três ou mais iguais a reserva também repete: sobra a cor de uma jogadeira que ninguém trouxe. É só a aparência.
+    const pick = used.has(own.look) ? SHOOTERS.filter(o => !kit.includes(o.id)).flatMap(o => [{ look: o.look, ink: o.ink }, o.spare]).find(o => !used.has(o.look)) ?? own : own; used.add(pick.look); return pick;
+  });
+};
 
 /** Vitórias que liberam cada suprema (aprovado por Vinicius). */
 const prize = (wins: number, s: Shooter): Shooter => ({ ...s, wins }), EVEN_CARD = [80, 80, 80, 80];

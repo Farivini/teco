@@ -67,7 +67,7 @@ export default {
       }
       if(url.pathname==='/admin'){
         const key=req.headers.get('Authorization')?.replace(/^Bearer /,'')??'';
-        return cors(await call(gate,'/admin',{...body,key}));
+        return cors(await call(gate,'/admin',{...body,key,clientId:await clientId(req)}));
       }
       return cors(error('Rota inválida.',404));
     }catch{return cors(error('Pedido inválido ou serviço indisponível.'));}

@@ -18,6 +18,7 @@ test('online: sala por link, chat texto, cinco lugares, teco e revanche', async(
     await a.locator('#create-room').tap();await a.getByRole('textbox',{name:'Nick',exact:true}).fill('A'+tag);await a.getByRole('button',{name:'Continuar',exact:true}).tap();
     await expect(a.locator('#picker')).toBeVisible({timeout:45000});await a.locator('#picker .main').tap();
     await expect(a.locator('.online-players li')).toHaveCount(1,{timeout:20000});const code=(await a.locator('.online-panel h1').textContent())!.split(' ').at(-1)!;
+    expect(new URL(a.url()).searchParams.get('sala')).toBe(code);
     await b.goto('/rua.html?sala='+code);await expect(b.getByRole('textbox',{name:'Nick',exact:true})).toBeVisible({timeout:60000});await b.getByRole('textbox',{name:'Nick',exact:true}).fill('B'+tag);await b.getByRole('button',{name:'Continuar',exact:true}).tap();
     await expect(b.locator('#picker')).toBeVisible({timeout:45000});await b.locator('#picker .main').tap();
     await expect(a.locator('.online-players li')).toHaveCount(2,{timeout:25000});
@@ -41,11 +42,14 @@ test('online: sala por link, chat texto, cinco lugares, teco e revanche', async(
     await a.getByRole('button',{name:'Estou pronto'}).tap();await b.getByRole('button',{name:'Estou pronto'}).tap();await expect(a.getByRole('button',{name:'Começar',exact:true})).toBeEnabled({timeout:30000});await a.getByRole('button',{name:'Começar',exact:true}).tap();
     await expect(a.locator('#loading')).toHaveAttribute('data-phase','aim',{timeout:30000});await expect(b.locator('#loading')).toHaveAttribute('data-phase','watch',{timeout:30000});
     await expect(a.locator('#points .side:visible')).toHaveCount(5);await expect(b.locator('#points .side:visible')).toHaveCount(5);
-    await a.evaluate(()=> (document.activeElement as HTMLElement)?.blur());for(let i=0;i<10;i++)await a.keyboard.press('ArrowUp');await a.keyboard.press('Space');
+    await a.evaluate(()=> (document.activeElement as HTMLElement)?.blur());for(let i=0;i<10;i++)await a.keyboard.press('ArrowUp');await a.evaluate(()=>{const seen:string[]=[],box=document.getElementById('loading')!;(window as any).path=seen;new MutationObserver(()=>{const p=box.dataset.phase!;if(seen.at(-1)!==p)seen.push(p);}).observe(box,{attributes:true,attributeFilter:['data-phase']});});await a.keyboard.press('Space');
     await expect(b.locator('#loading')).toHaveAttribute('data-shots','1',{timeout:60000});
+    // Do estalo ao resultado a câmera de quem jogou não pula para a visão de cima.
+    const path=await a.evaluate(()=>(window as any).path as string[]);expect(path).toContain('sent');expect(path.slice(path.indexOf('sent'),path.indexOf('fly'))).not.toContain('watch');
     await expect(b.locator('#loading')).toHaveAttribute('data-phase','aim',{timeout:90000});
     for(const ws of sockets){ws.send(JSON.stringify({type:'leave'}));await new Promise(r=>setTimeout(r,800));}
-    await a.locator('#reset').tap({force:true});
+    a.once('dialog',d=>void d.dismiss());await a.locator('#reset').tap({force:true});await expect(a.locator('body')).toHaveClass(/online/); // um toque sem querer não tira ninguém
+    a.once('dialog',d=>void d.accept());await a.locator('#reset').tap({force:true});
     await expect(b.locator('.online-result')).toContainText(/ganhou|Empate/,{timeout:90000});
     await b.getByRole('button',{name:'Jogar de novo'}).tap();await expect(b.getByRole('log')).toBeVisible();
     expect(errors).toEqual([]);

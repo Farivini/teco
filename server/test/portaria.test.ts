@@ -53,10 +53,10 @@ test('quota, reserve stake limits, busy nicks and one-time balanced settlement',
   assert.equal(five.stake,3);
 });
 test('day refill and expiry, cosmetic supremas need server wins', async t => {
-  const f = fixture('test-owner'); t.after(f.close);
+  const f = fixture('test-owner-key'); t.after(f.close);
   for (const n of ['A','B']) await f.call('claim',person(n));
   assert.equal((await f.call('reserve',{matchId:'UNLOCK01',profiles:[{...person('A'),shooter:'boitata'},person('B')],stake:1})).ok,false);
-  await f.call('admin',{key:'test-owner',action:'adjust',nick:'A',delta:-5});
+  await f.call('admin',{key:'test-owner-key',action:'adjust',nick:'A',delta:-5});
   f.db.exec("UPDATE profiles SET empty = '2000-01-01' WHERE nick = 'A'");
   assert.equal((await f.call('profile',person('A'))).profile.marbles,5);
   await f.call('reserve',{matchId:'EXPIRED01',profiles:[person('A'),person('B')],stake:1});
@@ -74,4 +74,16 @@ test('persistent room rate limits per hashed client', async t => {
   for (let i=0;i<60;i++) assert.equal((await f.call('room-attempt',a)).ok,true);
   assert.equal((await f.call('room-attempt',a)).ok,false);
   assert.equal((await f.call('room-attempt',b)).ok,true);
+});
+
+test('dono devolve o nick por código; chave errada só tranca quem errou; chave curta não abre', async t => {
+  const f = fixture('owner-test-value'); t.after(f.close); await f.call('claim', person('Bia'));
+  for (let i = 0; i < 30; i++) assert.equal((await f.call('admin',{key:'owner-test-value',action:'adjust',nick:'Bia',delta:1,clientId:'dono'})).ok, true);
+  const given = await f.call('admin',{key:'owner-test-value',action:'code',nick:'bia',clientId:'dono'}); assert.match(given.code,/^[A-Z2-9]{8}$/);
+  const moved = await f.call('transfer',{nick:'Bia',key:newKey,code:given.code}); assert.deepEqual(moved.profile,{nick:'Bia',marbles:35,wins:0});
+  assert.equal((await f.call('profile',person('Bia'))).ok,false);
+  for (let i = 0; i < 10; i++) assert.equal((await f.call('admin',{key:'errada',action:'list',clientId:'outro'})).ok,false);
+  assert.match((await f.call('admin',{key:'owner-test-value',action:'list',clientId:'outro'})).error,/dez minutos/);
+  assert.equal((await f.call('admin',{key:'owner-test-value',action:'list',clientId:'dono'})).ok,true);
+  const short = fixture('curta'); t.after(short.close); assert.equal((await short.call('admin',{key:'curta',action:'list'})).ok,false);
 });

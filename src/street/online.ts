@@ -34,7 +34,6 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag:K, cls='', text='') => {
 const button=(text:string,fn:()=>void, cls='')=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
 function store(key:string, value:string) {try{localStorage.setItem(key,value);}catch{/* storage may be disabled */}}
 function get(key:string) {try{return localStorage.getItem(key);}catch{return null;}}
-function del(key:string){try{localStorage.removeItem(key);}catch{/* storage may be disabled */}}
 function deviceKey() {
   const prior=get(DEVICE); if(prior && /^[a-f0-9]{64}$/.test(prior))return prior;
   const key=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
@@ -62,18 +61,20 @@ export function createOnline(callbacks:Callbacks){
   const notice=(text:string)=>{status.textContent=text;};
   let toast=el('p','online-toast');toast.hidden=true;document.body.append(toast);
   const warn=(text:string)=>{notice(text);toast.textContent=text;toast.hidden=!root.hidden;};
-  const reset=(title:string,text='')=>{heading.textContent=title;body.replaceChildren();lobbyParts=undefined;notice(text);toast.hidden=true;root.hidden=false;};
+  const reset=(title:string,text='')=>{heading.textContent=title;body.replaceChildren();body.classList.remove('lobby');lobbyParts=undefined;notice(text);toast.hidden=true;root.hidden=false;};
   const back=()=>button('Voltar',()=>{close();callbacks.exit();});
   const send=(message:object)=>{
     if(socket?.readyState!==WebSocket.OPEN){warn('Sem conexão com a sala. Tentando voltar…');return;}
     socket.send(JSON.stringify(message));
   };
+  /** O endereço guarda a sala: recarregar, ou o celular fechar a aba enquanto a pessoa manda o link, volta para ela. */
+  function address(room:string){try{const url=new URL(location.href);if(room)url.searchParams.set('sala',room);else url.searchParams.delete('sala');history.replaceState(null,'',url.href);}catch{/* endereço fixo: só não volta sozinho */}}
   function clearTimers(){clearTimeout(retryTimer);clearTimeout(handshakeTimer);clearTimeout(readyTimer);clearTimeout(pongTimer);clearInterval(heartbeat);retryTimer=handshakeTimer=readyTimer=pongTimer=heartbeat=0;}
   function close(){
     stopped=true;generation++;clearTimers();if(socket?.readyState===WebSocket.OPEN)try{socket.send(JSON.stringify({type:'leave'}));}catch{/* closed */}
-    socket?.close();socket=undefined;state=undefined;me=undefined;lobbyParts=undefined;playingId='';pendingId='';code='';del(SESSION);adminKey='';root.hidden=true;toast.hidden=true;
+    socket?.close();socket=undefined;state=undefined;me=undefined;lobbyParts=undefined;playingId='';pendingId='';code='';address('');remember();adminKey='';root.hidden=true;toast.hidden=true;
   }
-  function remember(){if(identity&&code)store(SESSION,JSON.stringify({code,nick:identity.nick,shooter:identity.shooter}));}
+  function remember(){if(identity)store(SESSION,JSON.stringify({code,nick:identity.nick,shooter:identity.shooter}));}
   function reloadOnce(mark:string){
     try{if(sessionStorage.getItem(RELOAD)===mark)return false;sessionStorage.setItem(RELOAD,mark);}catch{return false;}
     remember();const url=new URL(location.href);if(code)url.searchParams.set('sala',code);location.replace(url.href);return true;
@@ -109,7 +110,7 @@ export function createOnline(callbacks:Callbacks){
     }else if(m.type==='error'){
       const error=m.error||m.message||'Pedido recusado.';
       if(m.code==='version'||/versão nova|versao nova|version/i.test(error)){versionMismatch(error);return;}
-      if(!state){stopped=true;clearTimers();socket?.close();del(SESSION);reset('Não entrou na sala',error);body.append(back());return;}
+      if(!state||m.code==='missing'){stopped=true;clearTimers();socket?.close();code='';address('');remember();state=undefined;callbacks.exit();reset(m.code==='missing'?'Sala não encontrada':'Não entrou na sala',error);body.append(back());return;}
       warn(error);
     }
     callbacks.event(m);
@@ -145,12 +146,12 @@ export function createOnline(callbacks:Callbacks){
     const ready=button('Estou pronto',()=>{if(!callbacks.ready()){notice('Aguarde a física e a mão carregarem.');return;}const p=state?.players.find(p=>p.id===me);send({type:'ready',ready:!p?.ready});},'main');
     const start=button('Começar',()=>{if(callbacks.ready())send({type:'start'});else notice('Aguarde o jogo carregar.');},'main');
     const again=button('Jogar de novo',()=>send({type:'again'}),'main');wager.append(label,ready,start,again);
-    const chatSection=el('section','online-chat'), chat=el('div','online-messages');chat.setAttribute('role','log');chat.setAttribute('aria-label','Mensagens da sala');
+    body.classList.add('lobby');const chatSection=el('section','online-chat'), chat=el('div','online-messages');chat.setAttribute('role','log');chat.setAttribute('aria-label','Mensagens da sala');
     const form=el('form','online-chat-form'), text=el('input');text.type='text';text.placeholder='Mensagem…';text.setAttribute('aria-label','Mensagem do chat');text.maxLength=200;text.autocomplete='off';text.enterKeyHint='send';
     const submit=el('button','','Enviar');submit.type='submit';form.append(text,submit);
     form.onsubmit=e=>{e.preventDefault();const value=text.value.trim();if(!value||socket?.readyState!==WebSocket.OPEN)return;send({type:'chat',text:value});text.value='';};
     text.onkeydown=e=>e.stopPropagation();
-    chatSection.append(el('h2','','Chat da sala'),chat,form);body.append(controls,result,players,note,wager,chatSection);
+    chatSection.append(el('h2','','Chat da sala'),chat,form);body.append(controls,result,wager,players,note,chatSection);
     body.append(button('Gerar código para outro celular',async()=>{if(!identity)return;try{const a=await request('/transfer',{nick:identity.nick,key:identity.key});const c=String(a.code??'');if(!c)throw Error('O servidor não devolveu o código.');notice('Código: '+c+' (10 minutos).');}catch(e){notice(issue(e));}}));
     lobbyParts={players,chat,stake,ready,start,note,again,result};
   }
@@ -227,12 +228,12 @@ export function createOnline(callbacks:Callbacks){
         identity={nick:String(own.nick??chosenNick),shooter:chosen.shooter,key};
         if(mode==='create'){const made=await request('/create',{...identity,version:VERSION});if(at!==generation)return;code=String(made.code||'').toUpperCase();if(!validCode(code))throw Error('Código de sala inválido.');}
         else code=target;
-        remember();reset('Sala '+code,'Conectando…');body.append(back());connect();
+        remember();address(code);reset('Sala '+code,'Conectando…');body.append(back());connect();
       }catch(err){if(at!==generation)return;root.hidden=false;reset(mode==='create'?'Criar sala':'Entrar na sala',issue(err));body.append(form,back());go.disabled=false;}
     };
     body.append(form,back());
     // Reopen a previous room without prompting after a reload, only when the shared link matches.
-    if(mode==='join' && previous.code===roomCode && previous.nick && previous.shooter && get(DEVICE)){
+    if(mode==='join' && roomCode && previous.code===roomCode.toUpperCase() && previous.nick && previous.shooter && get(DEVICE)){
       identity={nick:previous.nick,shooter:previous.shooter,key:deviceKey()};code=roomCode.toUpperCase();
       reset('Sala '+code,'Voltando para a sala…');body.append(back());connect();
     }
@@ -249,7 +250,7 @@ export function createOnline(callbacks:Callbacks){
         const list=(a.profiles??a.nicks??[]) as (Member&{marbles?:number;name?:string})[];
         body.append(button('+5 para todos',()=>{void update('all+5');},'main'));
         const players=el('ul','online-players');
-        for(const p of list){const name=String(p.nick||p.name||''),li=el('li');li.append(el('strong','online-nick',name),el('span','',String(p.bag??p.marbles??0)+' · '+p.wins+' vitórias'),button('+1',()=>{void update('adjust',name,1);}),button('−1',()=>{void update('adjust',name,-1);}),button('Soltar nick',()=>{if(confirm('Soltar esse nick de uma partida travada?'))void update('unlock',name);}));players.append(li);}
+        for(const p of list){const name=String(p.nick||p.name||''),li=el('li');li.append(el('strong','online-nick',name),el('span','',String(p.bag??p.marbles??0)+' · '+p.wins+' vitórias'),button('+1',()=>{void update('adjust',name,1);}),button('−1',()=>{void update('adjust',name,-1);}),button('Destravar',()=>{if(confirm('Cancelar a partida em que '+name+' está? Ninguém ganha nem perde.'))void update('unlock',name);}),button('Código',async()=>{try{const r=await request('/admin',{action:'code',nick:name},adminKey);notice('Código de '+name+' para entrar em outro celular: '+r.code+' (10 minutos).');panel.scrollTop=root.scrollTop=0;}catch(e){notice(issue(e));}}));players.append(li);}
         body.append(players,button('Sair',()=>{adminKey='';close();callbacks.exit();}));
       }catch(e){notice(issue(e));}
     };

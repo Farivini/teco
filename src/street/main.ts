@@ -23,6 +23,7 @@ import * as sound from './sound.ts';
 import { causticMap, Dust, LOOK } from './fx.ts';
 import { on } from './fx-keys.ts';
 import { createSpectatorLabels } from './spectator.ts';
+import { createWatchCamera } from './watch.ts';
 import { createOnline, type RoomState, type ServerMessage } from './online.ts';
 import { VERSION } from './version.ts';
 
@@ -82,8 +83,8 @@ async function run() {
   const rehearsal = physics.then(async () => { prepare(); await nextFrame(); const m = new Match(1, 3, RING), r = m.fire(0, .6, false, false, 'reto', 0); for (let i = 1; i < 240 && r.running; i++) { r.step(); if (i % 24 === 0) await nextFrame(); } r.free(); prepare(); }); rehearsal.catch(() => {});
   await light; await nextFrame();
 
-  /** aim…flick: na mão; fly: rolando; rest: parou; result: mostra o que aconteceu; pass: passa o celular; return: a mão volta. */
-  type Phase = 'menu' | 'pass' | 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'result' | 'return' | 'end' | 'watch';
+  /** aim…flick: na mão; sent: o teco foi para a sala e a burquinha espera a resposta na mão; fly: rolando; rest: parou; result: mostra o que aconteceu; pass: passa o celular; return: a mão volta. */
+  type Phase = 'menu' | 'pass' | 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'result' | 'return' | 'end' | 'watch' | 'sent';
   let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9), match = new Match(seed, 3, RING, 2, AID, kit()), round: Round | undefined, last: Outcome | undefined;
   let phase: Phase = 'menu', resume: Phase | null = null, origin = { x: 0, y: 0, z: 0 };
   /** `angle` é onde o jogador mira; `shake` é o tremor somado agora. O teco sai na soma dos dois. */
@@ -104,14 +105,21 @@ async function run() {
   let localChoices = !import.meta.env.VITE_SALA_URL || query.has('debug');
   let onlineDeadlineOffset=0, acceptedSeq=-1, stateSeq=-1; let correction:Snapshot|undefined;
   const mine=()=>!network || network.players[match.who]?.id===network.me;
+  /** Jogadeira que a câmera segue. */
+  let shooter = 0;
+  /** Vejo de trás da minha mão, e não de cima como quem assiste: na minha vez e enquanto o meu teco rola. */
+  const ownView=()=>!network || (phase==='fly'||phase==='rest'||phase==='result' ? network.players[shooter]?.id===network.me : phase!=='watch' && mine());
+  /** O resultado do teco `localSeq` já apareceu inteiro nesta tela. A sala só abre a vez seguinte quando todos avisam. */
+  let shown=true, sentSeq=-1;
+  const confirmSeen=()=>{if(network&&shown&&localSeq>=0&&acceptedSeq===localSeq)online.send({type:'seen',seq:localSeq});};
   const seated=()=>!!network?.players.some(p=>p.id===network?.me);
   function hud() {
     dirty = true; const playing = phase !== 'menu' || !!resume;
-    $('name').textContent = network ? (mine() && phase==='aim' ? 'Sua vez' : 'Vez de '+NAMES[match.who]) : NAMES[match.who]; $('turn').dataset.player = String(match.who); match.rest.forEach((_,p)=> { $(`t${p}`).textContent = String(match.total(p)); });
+    $('name').textContent = network ? (mine() && ownView() ? 'Sua vez' : 'Vez de '+NAMES[match.who]) : NAMES[match.who]; $('turn').dataset.player = String(match.who); match.rest.forEach((_,p)=> { $(`t${p}`).textContent = String(match.total(p)); });
     match.focus.forEach((v, p) => { const bar = $(`f${p}`); bar.setAttribute('aria-label', `Mão Firme: ${v} de ${FULL}`); [...bar.children].forEach((d, i) => d.classList.toggle('on', i < v)); });
     const spare = match.phase === 'play' ? match.limit(firm) : 1; $('force').style.setProperty('--limit', String(spare)); $('force').classList.toggle('tired', spare < .995);
     const offer = match.canFirm && (phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'return'); if (!offer && phase !== 'fly') firm = false; $('firm').hidden = !offer; $('firm').setAttribute('aria-pressed', String(firm)); $('force').classList.toggle('firm', firm);
-    document.body.classList.toggle('spectating', !!network && (!mine() || phase==='watch')); document.body.classList.toggle('idle', !playing); const ready = phase === 'aim'; document.body.classList.toggle('ready', ready); document.body.classList.toggle('pulling', phase === 'charge'); coach();
+    document.body.classList.toggle('online', !!network); if (!network === ($('clock').parentElement === $('turn'))) network ? $('turn').append($('clock')) : $('points').insertBefore($('clock'), $('points').querySelectorAll('.side')[1]); document.body.classList.toggle('spectating', !ownView()); document.body.classList.toggle('idle', !playing); const ready = phase === 'aim'; document.body.classList.toggle('ready', ready); document.body.classList.toggle('pulling', phase === 'charge'); coach();
     $('low').setAttribute('aria-pressed', String(!standing[match.who])); $('high').setAttribute('aria-pressed', String(standing[match.who]));
     const now = held[match.who]; document.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach(b => { const curve = b.dataset.hold === 'curva', on = curve ? now === 'esquerda' || now === 'direita' : b.dataset.hold === now; b.setAttribute('aria-pressed', String(on)); if (curve) { b.textContent = on ? now === 'esquerda' ? '← Curva' : 'Curva →' : 'Curva'; b.setAttribute('aria-label', on ? `Curva para a ${now}` : 'Curva'); } });
     Object.assign(loading.dataset, { phase, who: String(match.who), stage: match.phase, shots: String(match.log.length), ring: String(match.inRing.length), totals: `${match.total(0)}-${match.total(1)}`, last: last?.kind ?? '' });
@@ -155,7 +163,7 @@ async function run() {
     for (let p=2;p<5;p++) {
       const id=`t${p}`; let side=document.getElementById(id)?.parentElement;
       if (!side && p<n) {
-        side=document.createElement('span'); side.className='side'; side.dataset.extra='true';
+        side=document.createElement('span'); side.className='side'; side.dataset.extra='true'; side.dataset.player=String(p);
         const who=document.createElement('span'); who.className='who'; const total=document.createElement('b'); total.id=id; total.textContent='0';
         const focus=document.createElement('span'); focus.className='focus'; focus.id=`f${p}`; focus.setAttribute('role','img');
         for(let i=0;i<3;i++)focus.append(document.createElement('i')); side.append(who,total,focus); points.append(side);
@@ -198,7 +206,7 @@ async function run() {
     phase = 'pass'; $('who').textContent = NAMES[match.who]; $('pass').dataset.player = String(match.who); $('why').textContent = text; show('pass'); $('go').focus({ preventScroll: true }); hud();
   }
   function menu() {
-    if(network){if(phase==='fly'||phase==='rest')return;online.close();network=undefined;round?.free();round=undefined;document.body.classList.remove('spectating');dress(recall()?.people??STARTERS);match=new Match(seed++,3,RING,2,AID,kit());phase='menu';resume=null;show('menu');turn();hud();return;}
+    if(network){if(!confirm('Sair da partida? O que você ganhou nela volta para o círculo.'))return;online.close();network=undefined;round?.free();round=undefined;document.body.classList.remove('spectating');dress(recall()?.people??STARTERS);match=new Match(seed++,3,RING,2,AID,kit());phase='menu';resume=null;show('menu');turn();hud();return;}
     if (!['aim', 'pass', 'end'].includes(phase)) return; resume = phase === 'end' ? null : phase; phase = 'menu'; $('resume').hidden = !resume; again(); show('menu'); hud();
   }
   /** O rival perdeu a barra durante esta vez: ele fica sabendo ao receber o celular. */
@@ -206,8 +214,10 @@ async function run() {
   /** O que saiu do círculo e o que foi roubado durante a vez toda: o cartão conta a vez, e não só o último teco. */
   let took = 0, robbed = 0;
   const cm = (v: number) => `${Math.max(1, Math.round(v))} cm`;
+  const tell = message;
   function report(o: Outcome) {
     wiped ||= o.broke; sunk ||= o.sunk; sent += o.sent; const push = o.sunk ? `Rival para dentro${o.sent ? `: devolve ${o.sent}` : ''}` : '';
+    const message = (text: string, ms: number) => tell(ownView() || !text ? text : `${NAMES[o.who]}: ${text}`, ms);
     if (o.kind === 'order') return message(o.gap! <= 0 ? 'Parou dentro: joga por último' : `Parou a ${cm(o.gap!)} do círculo`, 1900);
     took += o.taken; robbed += o.stolen;
     if (o.kind === 'inside') return message([(o.stolen ? `Levou ${o.stolen}, mas parou dentro` : 'Parou dentro') + (o.returned ? `: devolve ${o.returned}` : ''), push].filter(Boolean).join('  '), 1900);
@@ -217,7 +227,8 @@ async function run() {
   function clock(seconds: number) {
     if(network){const now=Date.now()+onlineDeadlineOffset;left=network.gameDeadline?Math.max(0,(network.gameDeadline-now)/1000):LIMIT;
       const turnLeft=network.deadline?Math.max(0,Math.ceil((network.deadline-now)/1000)):0;
-      $('clock').textContent=`${Math.floor(left/60)}:${String(Math.floor(left%60)).padStart(2,'0')} · ${turnLeft}s`;return;}
+      const game=`${Math.floor(left/60)}:${String(Math.floor(left%60)).padStart(2,'0')}`,text=network.deadline?`${turnLeft}s · ${game}`:game;
+      if($('clock').textContent!==text){$('clock').textContent=text;$('clock').classList.toggle('last',!!network.deadline&&turnLeft<=10);}return;}
     if (match.phase === 'play' && phase !== 'menu' && phase !== 'end') left = Math.max(0, left - seconds);
     const s = Math.ceil(left), text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if ($('clock').textContent !== text) { $('clock').textContent = text; $('clock').classList.toggle('last', s <= 60); }
     if (!left && !called && phase === 'aim') { called = true; message('Tempo! Último teco', 2200); }
@@ -326,9 +337,10 @@ async function run() {
       if (now - since > snapping) {
         if(network){
           const shot:Shot={angle:Math.round(wrap(angle+shake)*1e4)/1e4,power:Math.round(power*1e3)/1e3,...(firm?{firm:true}:{}),...(standing[match.who]?{up:true}:{}),...(held[match.who]!=='reto'?{grip:held[match.who] as Exclude<Effect,'reto'>}:{})};
-          phase='watch'; hud(); online.send({type:'shot',seq:network.seq??0,shot}); return;
+          phase='sent'; since=now; sentSeq=network.seq??0; hud(); online.send({type:'shot',seq:network.seq??0,shot}); return;
         }
         balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who], lean); sound.flick(power); dust?.flick(standing[match.who], origin.x, height(origin.x, origin.z), origin.z, power, angle); phase = 'fly'; since = now; acc = 0; hud(); }
+    } else if (phase === 'sent' && now - since > 4000) { if (network?.deadline && !network.pending && mine()) { phase = 'aim'; hud(); } // a sala não respondeu: o teco não saiu
     } else if (phase === 'fly' && round) {
       dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
       let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve
@@ -338,16 +350,16 @@ async function run() {
       if (!round.running && now - since > 700) { phase = 'rest'; since = now; power = 0; gauge(); hud(); }
     } else if (phase === 'rest' && now - since > 350) {
       // A contagem do Round inclui a jogadeira rival; quem decide o que vale é a partida.
-      last = match.settle(); round = undefined; prepare(); phase = 'result'; since = now; shadows = true; report(last); hud(); if(network){if(correction){const authoritative=correction;correction=undefined;if(match.summary()!==snapshotSummary(authoritative)){syncSnapshot(authoritative);online.send({type:'seen',seq:localSeq});}}else submitSnapshot(localSeq);}
-    } else if (phase === 'result' && now - since > (last!.kind === 'again' ? 900 : 1500)) { if(network){phase='watch';hud();if(acceptedSeq===localSeq)online.send({type:'seen',seq:localSeq});}else advance(last!); dirty = true; }
+      last = match.settle(); round = undefined; prepare(); phase = 'result'; since = now; shadows = true; report(last); hud(); if(network){if(correction){const authoritative=correction;correction=undefined;if(match.summary()!==snapshotSummary(authoritative)){syncSnapshot(authoritative);confirmSeen();}}else submitSnapshot(localSeq);}
+    } else if (phase === 'result' && now - since > (last!.kind === 'again' ? 900 : 1500)) { if(!network)advance(last!);else if(!shown){shown=true;if(!ownView()||!mine()){phase='watch';hud();}confirmSeen();} dirty = true; }
     else if (phase === 'return') { dirty = shadows = true; if (now - since > 620) { phase = 'aim'; adapt(false); hud(); } }
     if (clearAt && now > clearAt) { $('message').textContent = ''; clearAt = 0; }
   }
   const camPos = new THREE.Vector3(), camTo = new THREE.Vector3(), offset = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), turned = new THREE.Quaternion();
-  let shooter = 0; const labels=createSpectatorLabels();
+  const labels=createSpectatorLabels(), watching=createWatchCamera(camera,canvas), seen={pos:new THREE.Vector3(),turned:new THREE.Quaternion(),fov:50};
   function place(now: number, dt: number) {
-    const aiming = phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'menu', portrait = camera.aspect < .85;
-    if (aiming || phase === 'return') shooter = match.who;
+    const aiming = phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'sent' || phase === 'menu', portrait = camera.aspect < .85;
+    if (aiming || phase === 'return' || phase === 'watch') shooter = match.who; const own = ownView();
     // 0 = mirando, 1 = acompanhando a burquinha
     const travel = aiming ? 0 : phase === 'return' ? 1 - ease(clamp((now - since) / 620)) : phase === 'fly' ? ease(clamp((now - since) / 620)) : 1;
     const away = phase === 'fly' ? ease(clamp((now - since - 150) / 330)) : travel;
@@ -356,7 +368,7 @@ async function run() {
     const bend = phase === 'charge' ? cock : phase === 'flick' ? cock * (1 - clamp((now - since) / snapping)) : 0; hand.pose(bend, snap); hand.stance(ease(tall)); const edge = calm(standing[shooter]), nervous = firm ? 0 : clamp((squeeze - edge) / (1 - edge)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
     // A mira treme na mão, não na câmera: a burquinha desliza de lado e continua alinhada, a partir do olho, com o rumo do teco.
     const low = canvas.clientHeight > canvas.clientWidth ? LOW : LOW_WIDE, view = { eye: mix(low.eye, HIGH.eye, ease(tall)), back: mix(low.back, HIGH.back, ease(tall)), pitch: mix(low.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = .7 * bend;
-    wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995 && (!network || mine() && phase!=='watch'); if (phase === 'fly' && now - since < 700) shadows = true;
+    wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995 && own; if (phase === 'fly' && now - since < 700) shadows = true;
 
     // Bolinhas: da simulação enquanto há um teco em curso, da partida no resto do tempo
     balls.forEach(m => m.mesh.visible = false);
@@ -372,6 +384,7 @@ async function run() {
       const ground = (id: number, x: number, z: number, r: number) => { const { mesh } = balls[id]; mesh.visible = true; mesh.position.set(x, height(x, z) + r, z); mesh.scale.setScalar(r); };
       for (const m of match.inRing) ground(match.players + m.id, m.x, m.z, m.radius);
       const held = aiming || phase === 'return'; match.rest.forEach((s, p) => { if (s && !(held && p === match.who)) ground(p, s.x, s.z, match.shooter(p).body.radius); });
+      if (phase === 'watch' && network && !match.rest[match.who]) ground(match.who, 0, 0, match.shooter().body.radius); // quem está na linha espera com a jogadeira no chão
       if (held) { const { mesh } = balls[match.who]; mesh.visible = true; mesh.position.copy(offset.set(tremble + slide, gripCenter.y, drawn)).applyAxisAngle(up, -angle).add(rig.position); mesh.scale.setScalar(shooterRadius * (phase === 'return' ? Math.max(.001, 1 - travel) : 1)); mesh.quaternion.copy(turned.setFromAxisAngle(up, -angle)); }
     }
     let used = 0; for (const { mesh, glow } of balls) if (mesh.visible) { const p = mesh.position; shared.marbles.value[used].set(p.x, p.y, p.z, mesh.scale.x); shared.glass.value[used++].copy(glow); } shared.marbleCount.value = used;
@@ -389,8 +402,11 @@ async function run() {
     const ahead = Math.max(follow.z * .3, follow.z - 38), pitch = mix(view.pitch + (portrait ? 0 : .02) + .05 * focus - tilt, .40, travel);
     camPos.set(follow.x * travel, mix(view.eye, 44 - origin.y, travel), view.back - ahead * travel).applyAxisAngle(up, -angle).add(rig.position);
     camTo.set(0, -Math.sin(pitch), -Math.cos(pitch)).applyAxisAngle(up, -angle); camera.position.copy(camPos); camera.lookAt(camTo.add(camPos));
-    camera.updateMatrixWorld(); if(network && (!mine() || phase==='watch')) { camera.position.set(0,portrait?235:190,portrait?105:75); camera.lookAt(RING.x,0,RING.z+55); camera.updateMatrixWorld(); }
-    labels(!!network && (!mine() || phase==='watch'),NAMES,balls,camera,canvas); // sem isto, a projeção abaixo usaria a câmera do quadro anterior
+    camera.updateMatrixWorld(); // sem isto, a projeção abaixo usaria a câmera do quadro anterior
+    if (own) watching.leave();
+    else { const from = match.rest[match.who] ?? { x: 0, z: 0 }, flying = round?.bodies[0]?.linvel(); if (watching.place(round ? balls[shooter].mesh.position : from, flying ? { x: flying.x * 3.2, z: flying.z * 3.2 } : null, dt, seen)) dirty = true; }
+    if (dirty) { seen.pos.copy(camera.position); seen.turned.copy(camera.quaternion); seen.fov = camera.fov; }
+    labels(!!network && phase !== 'charge' && phase !== 'flick' && phase !== 'menu' && phase !== 'end', NAMES, match.who, own ? shooter : -1, balls, camera, canvas);
     if (phase === 'aim') { compass(); locate(); }
     if (query.has('camera')) { const [x, y, z] = query.get('camera')!.split(',').map(Number); camera.position.set(x, y, z); camera.lookAt(0, 4, -22); }
     if (query.has('crop')) { const [x, y, w, h] = query.get('crop')!.split(',').map(Number); camera.setViewOffset(1672, 941, x, y, w, h); }
@@ -435,7 +451,7 @@ async function run() {
   function snapshotSummary(s:Snapshot){let h=2166136261;const raw=JSON.stringify(s);for(let i=0;i<raw.length;i++)h=Math.imul(h^raw.charCodeAt(i),16777619);return(h>>>0).toString(16).padStart(8,'0');}
   function syncSnapshot(s:Snapshot) {
     if(round){round.free();round=undefined;}
-    correction=undefined; match=Match.load(s); prepare(); turn(); phase='watch'; shadows=dirty=true;hud();
+    correction=undefined; shown=true; match=Match.load(s); prepare(); turn(); phase='watch'; shadows=dirty=true;hud();
   }
   function submitSnapshot(seq:number) {
     if(!network||seq<0||!seated()||round||match.departed.includes(network.players.findIndex(p=>p.id===network?.me)))return;
@@ -444,10 +460,11 @@ async function run() {
   function relay(m:Extract<ServerMessage,{type:'shot'|'fact'}>) {
     if(!network||m.seq<=seqApplied)return;
     seqApplied=localSeq=m.seq; acceptedSeq=-1;pointer=null;correction=undefined; network.deadline=undefined;network.pending={...m,player:m.type==='shot'?m.player:match.who,accepted:false};
-    if(m.type==='fact'){match.apply(m.fact);phase='watch';turn();hud();submitSnapshot(m.seq);return;}
+    shown=m.type==='fact';
+    if(m.type==='fact'){const who=match.who;match.apply(m.fact);phase='watch';turn();hud();if(m.fact.event==='timeout')message(`${NAMES[who]} perdeu a vez`,1800);else if(m.fact.event==='leave')message(`${NAMES[m.fact.player!]} saiu`,1800);submitSnapshot(m.seq);return;}
     if(round){round.free();round=undefined;}
-    angle=m.shot.angle; power=m.shot.power; firm=!!m.shot.firm; standing[match.who]=!!m.shot.up;tall=+standing[match.who];held[match.who]=m.shot.grip??'reto';raise();
-    balls.forEach((b,i)=>spin[i].copy(b.mesh.quaternion)); round=match.replay(m.shot); phase='fly';since=performance.now();acc=0;shadows=dirty=true;sound.flick(power);hud();
+    angle=m.shot.angle; power=m.shot.power; firm=!!m.shot.firm; standing[match.who]=!!m.shot.up;tall=+standing[match.who];held[match.who]=m.shot.grip??'reto';shooter=match.who;raise();
+    balls.forEach((b,i)=>spin[i].copy(b.mesh.quaternion)); dust?.flick(standing[match.who],origin.x,height(origin.x,origin.z),origin.z,power,angle);round=match.replay(m.shot); phase='fly';since=performance.now();acc=0;shadows=dirty=true;sound.flick(power);hud();
   }
   function onlineState(s:RoomState,initial=false) {
     const previous=network;network=s;onlineDeadlineOffset=(s.serverNow??Date.now())-Date.now();
@@ -462,7 +479,7 @@ async function run() {
       if(s.snapshot){syncSnapshot(s.snapshot);seqApplied=(s.seq??0)-1;}
     }
     if(s.pending){
-      if(s.pending.accepted&&s.snapshot){acceptedSeq=localSeq=seqApplied=s.pending.seq;if(round){correction=s.snapshot;return;}if(match.summary()!==snapshotSummary(s.snapshot))syncSnapshot(s.snapshot);if(phase!=='result')online.send({type:'seen',seq:s.pending.seq});}
+      if(s.pending.accepted&&s.snapshot){acceptedSeq=localSeq=seqApplied=s.pending.seq;if(round){correction=s.snapshot;return;}if(match.summary()!==snapshotSummary(s.snapshot))syncSnapshot(s.snapshot);confirmSeen();}
       else if(s.pending.seq>seqApplied){
         if(s.snapshot)syncSnapshot(s.snapshot);
         if(s.pending.shot)relay({type:'shot',seq:s.pending.seq,shot:s.pending.shot,player:s.pending.player});
@@ -474,7 +491,8 @@ async function run() {
     if(s.snapshot&&((s.seq??0)>stateSeq||initial)){if(match.summary()!==snapshotSummary(s.snapshot))syncSnapshot(s.snapshot);seqApplied=(s.seq??0)-1;} stateSeq=s.seq??0;
     if(!s.deadline){phase='watch';hud();return;}
     if(mine()){
-      if(phase!=='aim'&&phase!=='charge'&&phase!=='flick'){turn();phase='aim';message('Sua vez!',1600);sound.cock(.6);}
+      const again=phase==='result';
+      if(!['aim','charge','flick','return'].includes(phase)&&!(phase==='sent'&&sentSeq===s.seq)){turn();phase=again?'return':'aim';since=performance.now();if(!again){message('Sua vez!',1600);sound.cock(.6);}}
     }else{phase='watch';turn();}
     hud();dirty=true;
   }
@@ -486,9 +504,9 @@ async function run() {
       if(!network)return;
       if(m.type==='shot'||m.type==='fact')relay(m);
       else if(m.type==='snapshot'){if(m.seq<seqApplied)return; acceptedSeq=localSeq=seqApplied=m.seq; if(round){correction=m.snapshot;return;} const same=match.summary()===m.summary;
-        if(!same)syncSnapshot(m.snapshot); if(phase!=='result')online.send({type:'seen',seq:m.seq});
+        if(!same)syncSnapshot(m.snapshot); confirmSeen();
       }else if(m.type==='requestSnapshot'){submitSnapshot(m.seq);}
-      else if(m.type==='error'&&phase==='watch'&&network.deadline&&mine()){phase='aim';hud();}
+      else if(m.type==='error'&&phase==='sent'&&network.deadline&&mine()){phase='aim';hud();}
     },
     exit:()=>{if(network){network=undefined;round?.free();round=undefined;dress(recall()?.people??STARTERS);match=new Match(seed++,3,RING,2,AID,kit());turn();} phase='menu';show('menu');hud();},
     pick:async(initial,purse)=>{

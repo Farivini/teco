@@ -154,11 +154,13 @@ export class Portaria {
     this.sql.exec("UPDATE matches SET status = 'released' WHERE id = ? AND status = 'active'", id);
     return { ok: true };
   }
-  private admin(authorized: boolean, body: Record<string, unknown>) {
+  private admin(authorized: boolean, body: Record<string, unknown>, client: string, fresh: { code: string; hash: string }) {
     return this.transaction(() => {
       this.clean();
-      if (!this.throttle('admin', 20, 60_000)) return error('Muitas tentativas. Espere um minuto.');
-      if (!authorized) return error('Acesso do dono fechado ou chave incorreta.');
+      // Só chave errada conta, e por aparelho: o dono pode tocar em +1 à vontade e ninguém de fora o tranca.
+      const tries = this.sql.exec<{count:number}>('SELECT count FROM rate_limits WHERE id = ?', 'admin:' + client).toArray()[0]?.count ?? 0;
+      if (tries >= 10) return error('Muitas tentativas. Espere dez minutos.');
+      if (!authorized) { this.throttle('admin:' + client, 10, 600_000); return error('Acesso do dono fechado ou chave incorreta.'); }
       const action = body.action, nick = nickOf(body.nick), id = idOf(nick);
       if (action === 'adjust' || action === 'add') {
         const delta = body.delta;
@@ -180,6 +182,11 @@ export class Portaria {
         const lease = this.sql.exec<{match_id:string}>('SELECT match_id FROM leases WHERE nick = ?', id).toArray()[0];
         // Unlock the entire abandoned match; otherwise it could still settle over a newer match.
         if (lease) this.release(lease.match_id);
+      } else if (action === 'code') {
+        // Trocou de celular ou o navegador esqueceu a chave (o iPhone apaga depois de uma semana sem abrir): o dono devolve o nick.
+        if (!nick || !this.readNick(id)) return error('Nick inválido.');
+        this.sql.exec('INSERT OR REPLACE INTO transfers VALUES (?, ?, ?)', id, fresh.hash, Date.now() + 600_000);
+        return { ok: true, code: fresh.code };
       } else if (action !== 'list') return error('Comando inválido.');
       return { ok: true, profiles: this.sql.exec<NickRow>('SELECT * FROM profiles ORDER BY id').toArray().map(r => this.publicProfile(this.refill(r))) };
     });
@@ -229,8 +236,8 @@ export class Portaria {
       } else if (route === '/admin') {
         const presented = typeof b.key === 'string' && b.key.length <= 1024 ? b.key : '';
         const configured = this.env.DONO;
-        const equal = equalDigest(await digest(presented), await digest(configured || ''));
-        result = this.admin(Boolean(configured && equal), b);
+        const equal = equalDigest(await digest(presented), await digest(configured || '')), fresh = code();
+        result = this.admin(Boolean(configured && configured.length >= 12 && equal), b, typeof b.clientId === 'string' ? b.clientId : 'local', { code: fresh, hash: await digest(fresh) });
       } else return Response.json(error('Comando inválido.'), {status:404});
       return Response.json(result);
     } catch {

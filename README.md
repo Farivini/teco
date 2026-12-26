@@ -27,7 +27,7 @@ Abra `/rua.html`. Partida para dois no mesmo celular: cada nick tem um saquinho 
 ## Estudo da mão 3D (branch codex/hand)
 Abra `/hand.html` a partir do servidor Vite. Segure e solte no botão ou na cena para lançar. Use Ver de lado para inspecionar a pegada. A geometria é gerada integralmente por código. Execute `npm run test:geometry` para verificar a integridade topológica e os pontos de apoio; os testes Playwright verificam a tela e a interação.
 
-## Online (branch codex/online)
+## Online (ainda sem publicação)
 
 A rua abre um menu com Criar sala, Entrar na sala, Mesmo celular e Ver regras. Só quem tiver o link/código entra; 2–5 jogam, até 7 assistem, 5 partidas simultâneas. O chat é da espera e da revanche. Os saquinhos do online ficam no servidor e **não** são importados do aparelho. O nick pertence ao primeiro dispositivo que o registrou; no lobby, o código de transferência vale uma vez por 10 minutos. A chave real do dono nunca vai no URL, Git ou log.
 
@@ -73,10 +73,12 @@ Para o teste Playwright online (a partir da raiz, com o servidor local ativo):
 VITE_SALA_URL=http://127.0.0.1:8787 npm run build -- --outDir dist-online
 TECO_BROWSER_ONLINE=1 TECO_TEST_SERVER=http://127.0.0.1:8787 npx playwright test --config playwright.online.config.ts
 ```
+Quase todos os testes de navegador estão em um arquivo só, que roda em fila por padrão. Com 4 núcleos, `npx playwright test --fully-parallel --workers=3` usa a máquina toda.
+
 No Windows use `$env:NOME="valor"` antes do comando. O teste online usa dois contextos de navegador e três clientes WebSocket de teste. O Chromium de Playwright pode ser substituído por um binário local via `PLAYWRIGHT_CHROMIUM_EXECUTABLE`, sem alterar dependências do site.
 
-### Passagem para Claude (publicação ainda não realizada)
+### Publicação (ainda não realizada)
 
-Servidor `teco-sala`, root `server/`, migração SQLite das classes `Sala` e `Portaria`, bindings `SALA` e `PORTARIA`, `workers_dev: true`. Confirme o plano Free antes, pare se pedir cartão. Configure `ORIGENS` com as origens exatas autorizadas e `DONO` no painel; o site só precisa de `VITE_SALA_URL` no build. Não configure tracking/deploy da main sem Vinicius e não use URLs de preview que não correspondam à lista de origens. Verifique `/saude` e uma partida em celulares reais antes de integrar.
+Servidor `teco-sala`, root `server/`, migração SQLite das classes `Sala` e `Portaria`, bindings `SALA` e `PORTARIA`, `workers_dev: true`. Confirme o plano Free antes, pare se pedir cartão. Configure `ORIGENS` com as origens exatas autorizadas e `DONO` (12 caracteres ou mais) no painel; o site só precisa de `VITE_SALA_URL` no build. Não configure tracking/deploy da main sem Vinicius e não use URLs de preview que não correspondam à lista de origens. Verifique `/saude` e uma partida em celulares reais antes de integrar.
 
 A sincronização é cliente-replay + retrato e consenso, não uma física executada no servidor; amigos com link são a premissa e não é um ranking competitivo público. O servidor valida sequência, posse, prazos, retrato e saldo; se ninguém conseguir recuperar um teco após as tentativas, encerra a reserva sem alterar saquinhos, em vez de inventar resultado.

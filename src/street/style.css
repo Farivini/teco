@@ -61,14 +61,17 @@ button:focus-visible{outline:.2em solid #ffd471;outline-offset:.15em}
 /* O botão da Mão Firme ocupa a linha do texto de ajuda. */
 #firm:not([hidden])~#hint{display:none}
 
-/* Lugares extras só no online; os dois do jogo local ficam como eram. */
-#points.many { display:flex; flex-wrap:wrap; gap:6px; max-width:calc(100vw - 24px); justify-content:center }
-#points.many .side { min-width:0; max-width:74px }
-#points.many .who { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-#points.many .ball {display:none}
-#spectator-names {position:fixed; inset:0; pointer-events:none; z-index:2}
-#spectator-names span {position:absolute; left:0; top:0; padding:3px 6px; border-radius:8px; background:#24180dbb; color:#fff3cd; font-size:11px; white-space:nowrap; max-width:85px; overflow:hidden; text-overflow:ellipsis}
+/* Jogo pela internet: relógio da vez junto do nome e placar da turma na linha de baixo, para caber com o celular em pé. */
+#points.many .side{min-width:0;max-width:4.7em}#points.many .ball{display:none}
+body [data-player="2"]{--mine:var(--p2,#c3dd45)}body [data-player="3"]{--mine:var(--p3,#8fb7ff)}body [data-player="4"]{--mine:var(--p4,#ee93bd)}
+body.online #points .side[data-player] .who{color:var(--mine)}
+body.online #turn{gap:.7em;padding:0 1.1em}body.online #turn b{min-width:0;max-width:none;flex:0 1 auto}body.online #turn #clock{margin-left:auto}
+@media(orientation:portrait){body.online #turn{max-width:calc(100vw - 2.8em)}body.online #points{left:max(1.4em,env(safe-area-inset-left));top:calc(max(1.1em,env(safe-area-inset-top)) + 3.9em);justify-content:space-around}
+body.online #stance{top:calc(max(1.1em,env(safe-area-inset-top)) + 8.7em)}body.online #hold{top:calc(max(1.1em,env(safe-area-inset-top)) + 9.1em + 50px)}body.online #message{top:32%}}
+@media(orientation:landscape){body.online #turn{max-width:36vw}body.online #turn b{font-size:1.5em}}
+#spectator-names{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#spectator-names span{position:absolute;left:0;top:0;padding:2px 7px;border-radius:9px;background:#1a1713cc;color:var(--mine);font-size:12px;font-weight:700;line-height:17px;white-space:nowrap;max-width:112px;overflow:hidden;text-overflow:ellipsis}
+#spectator-names span.now{background:var(--mine);color:#1d1206}
 body.spectating #force, body.spectating #hold, body.spectating #stance, body.spectating #toRival, body.spectating #toRing, body.spectating #grip, body.spectating #gripLeft, body.spectating #firm, body.spectating #hint {display:none !important}
-#online-menu {gap:.25em;margin-top:.5em}
-#online-menu .plain {font-size:.76rem;padding:.4em .55em;min-height:44px}
+#online-menu{gap:.6em;margin-top:1em}#online-menu .main{flex:1 1 100%}#online-menu .plain{flex:1;min-height:44px;padding:.5em .8em}
 #points .side[hidden]{display:none}

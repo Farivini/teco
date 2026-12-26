@@ -255,3 +255,16 @@ test('SQLite da sala e da portaria sobrevivem a reiniciar Wrangler', {skip:proce
     await stop();await rm(directory,{recursive:true,force:true});
   }
 });
+
+test('sala que não existe avisa e fecha; quem criou volta ao comando depois de cair', {skip:!base},async()=>{
+  const open=async(code:string)=>{const messages:any[]=[],ws=new WebSocket(base!.replace(/^http/,'ws')+'/room/'+code,{origin});ws.on('message',r=>messages.push(JSON.parse(r.toString())));await new Promise<void>((r,j)=>{ws.on('open',r);ws.on('error',j);});return {ws,messages};};
+  const none=await open('ZZZZZZZZ');assert.equal((await until(()=>none.messages[0],'aviso')).code,'missing');await until(()=>none.ws.readyState===WebSocket.CLOSED?true:undefined,'fechou');
+  const tag=crypto.randomUUID().slice(0,5),people=[0,1].map(i=>({nick:'V'+tag+i,key:crypto.randomUUID(),shooter:'tradicional',version:'local-volta'}));
+  const code=(await (await fetch(base+'/create',{method:'POST',body:JSON.stringify(people[0]),headers:{Origin:origin,'Content-Type':'application/json'}})).json()).code as string;
+  const enter=async(i:number)=>{const c=await open(code);c.ws.send(JSON.stringify({type:'hello',...people[i]}));await until(()=>c.messages.find(m=>m.type==='state'),'entrou');return c;};
+  const last=(c:{messages:any[]})=>c.messages.filter(m=>m.type==='state').at(-1), owner=(c:{messages:any[]})=>{const s=last(c)?.state;return s?.players.find((p:any)=>p.id===s.owner)?.nick;};
+  const first=await enter(0),second=await enter(1);await until(()=>owner(second)===people[0].nick?true:undefined,'dono inicial');
+  first.ws.terminate();await until(()=>owner(second)===people[1].nick?true:undefined,'passou o comando');
+  const back=await enter(0);await until(()=>owner(second)===people[0].nick&&owner(back)===people[0].nick?true:undefined,'voltou ao comando');
+  back.ws.terminate();second.ws.terminate();
+});

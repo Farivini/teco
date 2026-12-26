@@ -75,6 +75,8 @@ export class Sala {
       this.state={code:a.code,version:a.version,phase:'lobby',owner:'',creatorNick:a.creatorNick,creatorSeen:false,players:[],spectators:[],chat:[],stake:1,activeAt:Date.now(),seq:0,turn:0,friendly:false,correction:0};
       await this.persist();return json({ok:true});
     }
+    // Pelo WebSocket o navegador não enxerga um 404: aceita, avisa e fecha, para o jogo não tentar para sempre.
+    if(!this.state&&req.headers.get('Upgrade')?.toLowerCase()==='websocket'){const [mine,theirs]=[new WebSocketPair()].flatMap(p=>[p[1],p[0]]);mine.accept();mine.send(JSON.stringify({type:'error',code:'missing',error:'Essa sala não existe mais ou o código está errado.'}));mine.close(1000,'sem sala');return new Response(null,{status:101,webSocket:theirs});}
     if(!this.state)return json({ok:false,error:'Sala não existe.'},404);
     if(req.headers.get('Upgrade')?.toLowerCase()!=='websocket')return json({ok:false,error:'Use o jogo para entrar.'},426);
     if(this.ctx.getWebSockets().length>=28)return json({ok:false,error:'Sala cheia.'},429);
@@ -127,7 +129,8 @@ export class Sala {
       for(const old of this.sockets(m.id))if(old!==ws)old.close(1000,'reconectado');
     }
     if(!s.creatorSeen&&m.nick===s.creatorNick){s.creatorSeen=true;s.owner=m.id;if(s.spectators.includes(m)){const displaced=s.players.pop();s.spectators=s.spectators.filter(x=>x!==m);if(displaced)s.spectators.push(displaced);s.players.unshift(m);}}
-    else if(s.creatorSeen&&!s.owner)s.owner=m.id;
+    // Quem criou sai um instante para mandar o link e o celular derruba a conexão: ao voltar, continua no comando.
+    else if(s.creatorSeen&&(!s.owner||m.nick===s.creatorNick&&s.phase!=='play'))s.owner=m.id;
     if(s.phase==='lobby')s.stake=Math.min(s.stake,this.maxStake());
     // Hibernating WebSocket tags are immutable. Session lookup is authoritative.
     a.id=m.id;ws.serializeAttachment(a);m.connected=true;
