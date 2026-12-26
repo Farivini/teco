@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { Portaria } from '../src/portaria.ts';
+
+// Real SQLite semantics in-process. Wrangler integration exercises the actual DO runtime separately.
+function fixture(dono?: string) {
+  const db = new DatabaseSync(':memory:'); db.exec('PRAGMA foreign_keys = ON');
+  const sql = { exec(statement: string, ...args: (string | number | null)[]) {
+    const prepared = db.prepare(statement);
+    const read = /^SELECT\b/i.test(statement);
+    const result = read ? prepared.all(...args) : (prepared.run(...args), []);
+    return { toArray: () => result, one: () => result[0] };
+  } };
+  const ctx = { storage: { sql, transactionSync<T>(run: () => T) { db.exec('BEGIN'); try { const val = run(); db.exec('COMMIT'); return val; } catch (e) { db.exec('ROLLBACK'); throw e; } } } };
+  const portaria = new Portaria(ctx as unknown as DurableObjectState, { DONO: dono });
+  const call = async (route: string, body: unknown) => portaria.fetch(new Request('http://internal/' + route,{method:'POST',body:JSON.stringify(body)})).then(res => res.json()) as Promise<any>;
+  return { call, close: () => db.close(), db };
+}
+const key = 'abcdefgh0123456789-secret-generated-for-test';
+const newKey = 'changed-secret-generated-for-test';
+const person = (nick: string) => ({ nick,key,shooter:'tradicional' });
+test('nick ownership, transfer only once, owner authorization, winner unlock', async t => {
+  const f = fixture('owner-test-value'); t.after(f.close);
+  const a = await f.call('claim', person('Alice')); assert.deepEqual(a.profile,{nick:'Alice',marbles:5,wins:0});
+  assert.equal((await f.call('claim',{...person('ALICE'),key:newKey})).ok,false);
+  const transfer = await f.call('transfer',person('alice')); assert.match(transfer.code,/^[A-Z2-9]{8}$/);
+  assert.equal((await f.call('transfer',{nick:'Alice',key:newKey,code:transfer.code})).ok,true);
+  assert.equal((await f.call('profile',person('Alice'))).ok,false);
+  assert.equal((await f.call('transfer',{nick:'Alice',key,code:transfer.code})).ok,false);
+  assert.equal((await f.call('admin',{key:'wrong',action:'list'})).ok,false);
+  assert.equal((await f.call('admin',{key:'owner-test-value',action:'adjust',nick:'Alice',delta:5})).profiles[0].marbles,10);
+  assert.equal((await f.call('admin',{key:'owner-test-value',action:'all+5'})).profiles[0].marbles,15);
+});
+test('quota, reserve stake limits, busy nicks and one-time balanced settlement', async t => {
+  const f = fixture(); t.after(f.close);
+  for(let i=0;i<12;i++) assert.equal((await f.call('claim',person('Nick'+i))).ok,true);
+  for(let i=0;i<5;i++) assert.equal((await f.call('reserve',{matchId:'GAME000'+i,profiles:[person('Nick'+i*2),person('Nick'+(i*2+1))],stake:7})).stake,5);
+  assert.equal((await f.call('reserve',{matchId:'GAME1001',profiles:[person('Nick10'),person('Nick11')],stake:1})).ok,false);
+  assert.equal((await f.call('settle',{matchId:'GAME0000',gains:[{nick:'Nick0',delta:2,win:true},{nick:'Nick1',delta:-1,win:false}]})).ok,false);
+  assert.equal((await f.call('settle',{matchId:'GAME0000',gains:[{nick:'Nick0',delta:6,win:true},{nick:'Nick1',delta:-6,win:false}]})).ok,false);
+  const gains=[{nick:'Nick0',delta:5,win:true},{nick:'Nick1',delta:-5,win:false}];
+  const paid = await f.call('settle',{matchId:'GAME0000',gains}); assert.equal(paid.ok,true); assert.deepEqual(paid.profiles,[{nick:'Nick0',marbles:10,wins:1},{nick:'Nick1',marbles:0,wins:0}]);
+  assert.equal((await f.call('settle',{matchId:'GAME0000',gains})).duplicate,true);
+  assert.equal((await f.call('profile',person('Nick0'))).profile.marbles,10);
+  const friendly = await f.call('reserve',{matchId:'GAME0006',profiles:[person('Nick0'),person('Nick1')],stake:7});
+  assert.equal(friendly.friendly,true); assert.equal(friendly.stake,1);
+  assert.equal((await f.call('settle',{matchId:'GAME0006',gains:[{nick:'Nick0',delta:-1,win:false},{nick:'Nick1',delta:1,win:true}]})).ok,true);
+  assert.equal((await f.call('profile',person('Nick1'))).profile.marbles,0);
+  assert.equal((await f.call('reserve',{matchId:'GAME0007',profiles:[person('Nick2'),person('Nick10')],stake:1})).ok,false);
+  for(let i=1;i<5;i++) await f.call('release',{matchId:'GAME000'+i});
+  const five = await f.call('reserve',{matchId:'GAME5PPL',profiles:[0,2,3,4,5].map(i=>person('Nick'+i)),stake:7});
+  assert.equal(five.stake,3);
+});
+test('day refill and expiry, cosmetic supremas need server wins', async t => {
+  const f = fixture('test-owner'); t.after(f.close);
+  for (const n of ['A','B']) await f.call('claim',person(n));
+  assert.equal((await f.call('reserve',{matchId:'UNLOCK01',profiles:[{...person('A'),shooter:'boitata'},person('B')],stake:1})).ok,false);
+  await f.call('admin',{key:'test-owner',action:'adjust',nick:'A',delta:-5});
+  f.db.exec("UPDATE profiles SET empty = '2000-01-01' WHERE nick = 'A'");
+  assert.equal((await f.call('profile',person('A'))).profile.marbles,5);
+  await f.call('reserve',{matchId:'EXPIRED01',profiles:[person('A'),person('B')],stake:1});
+  f.db.exec("UPDATE matches SET expires=0 WHERE id='EXPIRED01'");
+  assert.equal((await f.call('reserve',{matchId:'EXPIRED02',profiles:[person('A'),person('B')],stake:1})).ok,true);
+  assert.equal((await f.call('settle',{matchId:'EXPIRED01',gains:[{nick:'A',delta:1,win:true},{nick:'B',delta:-1,win:false}]})).ok,false);
+});
+
+test('persistent room rate limits per hashed client', async t => {
+  const f = fixture(); t.after(f.close);
+  const a = {clientId:'a'.repeat(64)}, b={clientId:'b'.repeat(64)};
+  for (let i=0;i<10;i++) assert.equal((await f.call('room-permit',a)).ok,true);
+  assert.equal((await f.call('room-permit',a)).ok,false);
+  assert.equal((await f.call('room-permit',b)).ok,true);
+  for (let i=0;i<60;i++) assert.equal((await f.call('room-attempt',a)).ok,true);
+  assert.equal((await f.call('room-attempt',a)).ok,false);
+  assert.equal((await f.call('room-attempt',b)).ok,true);
+});

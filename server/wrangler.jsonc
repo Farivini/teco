@@ -1,0 +1,17 @@
+{
+  "name": "teco-sala",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-23",
+  "workers_dev": true,
+  "vars": {
+    "ORIGENS": "https://teco-bice.vercel.app,https://teco-git-*-farivinis-projects.vercel.app,http://localhost,http://127.0.0.1"
+  },
+  "durable_objects": {
+    "bindings": [
+      {"name":"SALA","class_name":"Sala"},
+      {"name":"PORTARIA","class_name":"Portaria"}
+    ]
+  },
+  "migrations":[{"tag":"v1","new_sqlite_classes":["Sala","Portaria"]}],
+  "observability":{"enabled":false}
+}
