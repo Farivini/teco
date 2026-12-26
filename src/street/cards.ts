@@ -10,7 +10,7 @@ import { SHOOTERS, SUPREMAS, shooterOf, type Shooter, type ShooterId } from './s
  * Tela de nick e jogadeira de UMA pessoa. Não sabe quantas jogam: no mesmo celular quem chama duas vezes é duo.ts; pela internet,
  * cada aparelho chamará `ask` uma vez. O DOM desenha a moldura e os botões; a pintura (art.ts) vai no canvas da partida, por trás.
  */
-export type Ask = { seat: string; note: string; profile: Profile; go: string; /** saquinho e vitórias de quem tem este nick */ purse: (nick: string) => Purse; /** jogadeira que o outro já pegou, para avisar da cor reserva */ other?: ShooterId };
+export type Ask = { seat: string; note: string; profile: Profile; go: string; /** saquinho e vitórias de quem tem este nick */ purse: (nick: string) => Purse; /** jogadeira que o outro já pegou, para avisar da cor reserva */ other?: ShooterId; fixedNick?: boolean };
 export type Answer = { profile: Profile; back: boolean };
 export type Picker = ReturnType<typeof createPicker>;
 const DECK: Shooter[] = [...SHOOTERS, ...SUPREMAS], LAST = DECK.length - 1;
@@ -101,7 +101,7 @@ export function createPicker(renderer: WebGLRenderer) {
     show() { if (!root.hidden) return; art.backdrop(); if (!shot) photos(); root.hidden = false; document.body.classList.add('picking'); last = painted = performance.now(); },
     hide() { root.hidden = true; document.body.classList.remove('picking'); },
     ask(a: Ask) {
-      seat = a.seat; other = a.other; label = a.go; chosen = a.profile.shooter; title.textContent = a.seat; about.textContent = a.note; input.placeholder = a.seat; input.value = a.profile.nick; purse = a.purse; sign();
+      seat = a.seat; other = a.other; label = a.go; chosen = a.profile.shooter; title.textContent = a.seat; about.textContent = a.note; input.placeholder = a.seat; input.value = a.profile.nick; input.readOnly = !!a.fixedNick; purse = a.purse; sign();
       const i = DECK.indexOf(shooterOf(chosen)); measure(); if (!calmly.matches) x = clamp(i + 1.6, 0, LAST); select(i); layout(); title.focus({ preventScroll: true }); return new Promise<Answer>(resolve => { done = resolve; });
     },
   };

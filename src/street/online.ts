@@ -58,17 +58,17 @@ export function createOnline(callbacks:Callbacks){
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');root.append(panel);panel.append(heading,status,body);document.body.append(root);
   let socket:WebSocket|undefined, state:RoomState|undefined, identity:Identity|undefined, me:string|undefined, code='', retry=0, retryTimer=0, handshakeTimer=0, generation=0, stopped=true, adminKey='';
   let lobbyParts:{players:HTMLElement;chat:HTMLElement;stake:HTMLSelectElement;ready:HTMLButtonElement;start:HTMLButtonElement;note:HTMLElement;again:HTMLButtonElement;result:HTMLElement} | undefined;
-  let playingId='', pendingId='', readyTimer=0;
+  let playingId='', pendingId='', readyTimer=0, heartbeat=0, pongTimer=0;
   const notice=(text:string)=>{status.textContent=text;};
   let toast=el('p','online-toast');toast.hidden=true;document.body.append(toast);
-  const warn=(text:string)=>{notice(text);toast.textContent=text;toast.hidden=root.hidden;};
+  const warn=(text:string)=>{notice(text);toast.textContent=text;toast.hidden=!root.hidden;};
   const reset=(title:string,text='')=>{heading.textContent=title;body.replaceChildren();lobbyParts=undefined;notice(text);toast.hidden=true;root.hidden=false;};
   const back=()=>button('Voltar',()=>{close();callbacks.exit();});
   const send=(message:object)=>{
     if(socket?.readyState!==WebSocket.OPEN){warn('Sem conexão com a sala. Tentando voltar…');return;}
     socket.send(JSON.stringify(message));
   };
-  function clearTimers(){clearTimeout(retryTimer);clearTimeout(handshakeTimer);clearTimeout(readyTimer);retryTimer=handshakeTimer=readyTimer=0;}
+  function clearTimers(){clearTimeout(retryTimer);clearTimeout(handshakeTimer);clearTimeout(readyTimer);clearTimeout(pongTimer);clearInterval(heartbeat);retryTimer=handshakeTimer=readyTimer=pongTimer=heartbeat=0;}
   function close(){
     stopped=true;generation++;clearTimers();if(socket?.readyState===WebSocket.OPEN)try{socket.send(JSON.stringify({type:'leave'}));}catch{/* closed */}
     socket?.close();socket=undefined;state=undefined;me=undefined;lobbyParts=undefined;playingId='';pendingId='';code='';del(SESSION);adminKey='';root.hidden=true;toast.hidden=true;
@@ -114,6 +114,11 @@ export function createOnline(callbacks:Callbacks){
     }
     callbacks.event(m);
   }
+  function probe(){
+    if(stopped||document.hidden||socket?.readyState!==WebSocket.OPEN)return;
+    const ws=socket; clearTimeout(pongTimer);
+    try{ws.send('ping');pongTimer=window.setTimeout(()=>{if(socket===ws){ws.close();}},5000);}catch{ws.close();}
+  }
   function connect(){
     if(stopped||!identity||!code)return;
     const own=generation;socket?.close();socket=undefined;
@@ -121,9 +126,9 @@ export function createOnline(callbacks:Callbacks){
     let ws:WebSocket;
     try{ws=new WebSocket(url);socket=ws;}catch{lost();return;}
     clearTimeout(handshakeTimer);handshakeTimer=window.setTimeout(()=>{if(generation===own&&socket===ws){ws.close();socket=undefined;lost();}},12000);
-    ws.onopen=()=>{if(generation!==own||socket!==ws)return;notice('Entrando na sala…');send({type:'hello',...identity,version:VERSION});};
-    ws.onmessage=(e)=>{if(generation!==own||socket!==ws)return;let m:ServerMessage;try{m=JSON.parse(String(e.data));}catch{return;}if(m&&typeof m.type==='string')receive(m);};
-    ws.onclose=()=>{if(generation!==own||socket!==ws)return;clearTimeout(handshakeTimer);socket=undefined;lost();};
+    ws.onopen=()=>{if(generation!==own||socket!==ws)return;notice('Entrando na sala…');send({type:'hello',...identity,version:VERSION});clearInterval(heartbeat);heartbeat=window.setInterval(probe,15000);};
+    ws.onmessage=(e)=>{if(generation!==own||socket!==ws)return;if(e.data==='pong'){clearTimeout(pongTimer);return;}let m:ServerMessage;try{m=JSON.parse(String(e.data));}catch{return;}if(m&&typeof m.type==='string')receive(m);};
+    ws.onclose=()=>{if(generation!==own||socket!==ws)return;clearTimeout(handshakeTimer);clearTimeout(pongTimer);clearInterval(heartbeat);socket=undefined;lost();};
     ws.onerror=()=>{if(socket===ws)warn('Conexão com a sala falhou.');};
   }
   function makeLobby(){
@@ -156,7 +161,7 @@ export function createOnline(callbacks:Callbacks){
     const selected=parts.stake.value;
     parts.players.replaceChildren(...s.players.map(p=>{const li=el('li');li.append(el('strong','online-nick',p.nick+(p.id===s.owner?' ★':'')),el('span','',String(p.bag)+' no saquinho · '+p.wins+' vitórias'),el('span','',([...SHOOTERS,...SUPREMAS].find(c=>c.id===p.shooter)?.name??p.shooter)+' · '+(!p.connected?'Desconectado':p.ready?'Pronto':'Aguardando')));return li;}));
     const spec=Array.isArray(s.spectators)?s.spectators.length:s.spectators||0;
-    parts.note.textContent=(spec?spec+' assistindo. ':'')+'Saquinhos online ficam no servidor, separados do mesmo celular.';
+    parts.note.textContent=(spec?spec+' assistindo. ':'')+'Saquinhos online ficam no servidor, separados do mesmo celular.'+(s.players.some(p=>!p.bag)?' Com alguém zerado, vale amistoso de uma burquinha por pessoa.':'');
     const cap=s.players.length<=2?7:s.players.length===3?5:3;
     const max=Math.max(1,Math.min(cap,...s.players.map(p=>Number(p.bag)||0)));
     if(parts.stake.options.length!==max)parts.stake.replaceChildren(...Array.from({length:max},(_,i)=>{const o=el('option','',String(i+1));o.value=String(i+1);return o;}));
@@ -261,6 +266,6 @@ export function createOnline(callbacks:Callbacks){
   window.visualViewport?.addEventListener('resize',fitKeyboard);
   window.visualViewport?.addEventListener('scroll',fitKeyboard);
   addEventListener('online',()=>{if(!stopped&&!socket){clearTimeout(retryTimer);retryTimer=0;connect();}});
-  addEventListener('visibilitychange',()=>{if(!document.hidden&&!stopped&&code&&socket?.readyState!==WebSocket.OPEN){clearTimeout(retryTimer);retryTimer=0;connect();}});
+  addEventListener('visibilitychange',()=>{if(!document.hidden&&!stopped&&code){if(socket?.readyState===WebSocket.OPEN)probe();else{clearTimeout(retryTimer);retryTimer=0;connect();}}});
   return {enabled:!!ROOT,open,owner,send,close,room:()=>state,me:()=>me,active:()=>!stopped};
 }

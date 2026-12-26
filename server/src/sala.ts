@@ -250,9 +250,14 @@ export class Sala {
     const s=this.state!;if(!s.snapshot||!s.matchId)return;
     s.finishing=true;await this.persist();
     const r=await this.desk('/settle',{matchId:s.matchId,gains:this.gains(s.snapshot)});
-    if(!r.ok)return;
+    if(!r.ok){
+      // Reserva liberada pelo dono/expirada ou acerto recusado: não repetir eternamente nem anunciar vitória que não foi gravada.
+      await this.desk('/release',{matchId:s.matchId});
+      s.finishing=false;s.pending=undefined;s.snapshot=undefined;s.phase='lobby';s.matchId=undefined;s.deadline=undefined;s.gameDeadline=undefined;s.players.forEach(p=>p.ready=false);
+      this.promote();await this.persist();this.stateAll();this.broadcast({type:'error',error:'Não foi possível acertar os saquinhos. A partida não foi contabilizada.'});return;
+    }
     for(const p of s.players){const next=r.profiles?.find((v:any)=>v.nick===p.nick);if(next){p.bag=next.marbles;p.wins=next.wins;}}
-    s.finishing=false;s.phase='end';s.deadline=undefined;s.gameDeadline=undefined;await this.persist();this.stateAll();
+    s.finishing=false;s.phase='end';s.deadline=undefined;s.gameDeadline=undefined;this.host();await this.persist();this.stateAll();
   }
   private async expire(now:number){
     const s=this.state;if(!s||s.phase!=='play')return;
@@ -265,7 +270,7 @@ export class Sala {
         if(now-q.at>=30000||!this.members().some(p=>p.connected)){
           if(s.matchId)await this.desk('/release',{matchId:s.matchId});
           s.pending=undefined;s.snapshot=undefined;s.phase='lobby';s.matchId=undefined;s.deadline=undefined;s.gameDeadline=undefined;s.players.forEach(p=>p.ready=false);
-          this.promote();await this.persist();this.broadcast({type:'error',error:'Não conseguimos recuperar a última jogada. Os saquinhos não mudaram.'});this.stateAll();return;
+          this.promote();await this.persist();this.stateAll();this.broadcast({type:'error',error:'Não conseguimos recuperar a última jogada. Os saquinhos não mudaram.'});return;
         }
         if(q.votes.length){await this.consensus(true);return;}
         q.fallback=now+FALLBACK;

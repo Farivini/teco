@@ -71,3 +71,4 @@ button:focus-visible{outline:.2em solid #ffd471;outline-offset:.15em}
 body.spectating #force, body.spectating #hold, body.spectating #stance, body.spectating #toRival, body.spectating #toRing, body.spectating #grip, body.spectating #gripLeft, body.spectating #firm, body.spectating #hint {display:none !important}
 #online-menu {gap:.25em;margin-top:.5em}
 #online-menu .plain {font-size:.76rem;padding:.4em .55em;min-height:44px}
+#points .side[hidden]{display:none}

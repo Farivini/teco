@@ -23,6 +23,16 @@ async function clientId(req:Request) {
   const ip=req.headers.get('CF-Connecting-IP')??'local';
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ip))),n=>n.toString(16).padStart(2,'0')).join('');
 }
+async function readBody(req:Request) {
+  const max=4096, length=req.headers.get('Content-Length');
+  if (length && Number(length)>max) throw new Error('size');
+  const reader=req.body?.getReader();
+  if(!reader) throw new Error('empty');
+  const decoder=new TextDecoder(); let bytes=0,text='';
+  try {for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>max){await reader.cancel();throw new Error('size');}text+=decoder.decode(value,{stream:true});}}
+  finally{reader.releaseLock();}
+  return JSON.parse(text+decoder.decode());
+}
 export default {
   async fetch(req:Request,env:Env):Promise<Response> {
     const url=new URL(req.url), origin=req.headers.get('Origin');
@@ -39,8 +49,7 @@ export default {
         return cors(await env.SALA.getByName(match[1]).fetch(req));
       }
       if(req.method!=='POST')return cors(error('Rota inválida.',404));
-      const text=await req.text();if(text.length>4096)return cors(error('Mensagem grande demais.',413));
-      const body=JSON.parse(text);
+      let body:any;try{body=await readBody(req);}catch(e){return cors(error(e instanceof Error&&e.message==='size'?'Mensagem grande demais.':'Pedido inválido.',e instanceof Error&&e.message==='size'?413:400));}
       if(url.pathname==='/create'){
         const pass=await call(gate,'/room-permit',{clientId:await clientId(req)});
         if(!(await pass.json<{ok:boolean}>()).ok)return cors(error('Limite de salas por hora. Aguarde.',429));

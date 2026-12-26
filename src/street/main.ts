@@ -100,7 +100,8 @@ async function run() {
   const plural = (n: number) => `${n} ${n === 1 ? 'burquinha' : 'burquinhas'}`;
   const show = (id: 'menu' | 'pass' | 'end' | null) => { for (const c of ['menu', 'pass', 'end']) $(c).hidden = c !== id; };
 
-  let network: RoomState | undefined, seqApplied = -1, localSeq = -1, onlineResume=false;
+  let network: RoomState | undefined, seqApplied = -1, localSeq = -1;
+  let localChoices = !import.meta.env.VITE_SALA_URL || query.has('debug');
   let onlineDeadlineOffset=0, acceptedSeq=-1, stateSeq=-1; let correction:Snapshot|undefined;
   const mine=()=>!network || network.players[match.who]?.id===network.me;
   const seated=()=>!!network?.players.some(p=>p.id===network?.me);
@@ -163,7 +164,7 @@ async function run() {
     }
   }
   function paint() { scoreSeats(people.length);
-    outfits(kit()).forEach(({ ink }, p) => document.body.style.setProperty(`--p${p}`, ink)); document.querySelectorAll<HTMLElement>('#points .who').forEach((e, p) => { e.textContent = NAMES[p]; }); document.querySelectorAll('#points .ball').forEach((e, p) => e.setAttribute('aria-label', NAMES[p]));
+    outfits(kit()).forEach(({ ink }, p) => document.body.style.setProperty(`--p${p}`, ink)); document.querySelectorAll<HTMLElement>('#points .who').forEach((e, p) => { e.textContent = NAMES[p] ?? ''; }); document.querySelectorAll('#points .ball').forEach((e, p) => e.setAttribute('aria-label', NAMES[p] ?? ''));
   }
   /** Quem joga agora. A bolinha nova compila com o cartão da vez na frente, e só então a velha sai: assim o que as duas têm em comum não é refeito. */
   function dress(list: Profile[], stake = MOST) {
@@ -182,7 +183,7 @@ async function run() {
   }
   function begin(stake: number, list: Profile[]) { if(network){online.close();network=undefined;} dress(list); remember({ people, stake }); again(); start(stake); }
   /** O atalho do menu: a mesma aposta, os mesmos nicks e as mesmas jogadeiras da última partida deste aparelho. Com uma partida parada, o lugar é do Continuar. */
-  function again() { const last = recall(); $('last').hidden = !last || !!resume; if (last) { const [a, b] = namesOf(last.people); $('last').querySelector('small')!.textContent = `${a} e ${b}, ${last.stake} cada`; } }
+  function again() { const last = recall(); $('last').hidden = !localChoices || !last || !!resume; if (last) { const [a, b] = namesOf(last.people); $('last').querySelector('small')!.textContent = `${a} e ${b}, ${last.stake} cada`; } }
   /** Aposta pedida; a que vale pode ser menor, se alguém tem menos no saquinho. Amistoso: alguém está com zero, e nada muda de dono. */
   let asked = 3, friendly = false;
   function start(stake: number) {
@@ -492,13 +493,13 @@ async function run() {
     exit:()=>{if(network){network=undefined;round?.free();round=undefined;dress(recall()?.people??STARTERS);match=new Match(seed++,3,RING,2,AID,kit());turn();} phase='menu';show('menu');hud();},
     pick:async(initial,purse)=>{
       renderer.render(scene,camera);picker.show();
-      const result=await picker.ask({seat:'Sua jogadeira',note:'Saquinho online, separado deste aparelho.',profile:initial,go:'Entrar',purse:n=>({name:n,marbles:purse.marbles,wins:purse.wins})});picker.hide();dirty=shadows=true;
+      const result=await picker.ask({seat:'Sua jogadeira',note:'Saquinho online, separado deste aparelho.',profile:initial,go:'Entrar',fixedNick:true,purse:n=>({name:n,marbles:purse.marbles,wins:purse.wins})});picker.hide();dirty=shadows=true;
       return result.back?null:result.profile;
     }
   });
   $('create-room').onclick=()=>online.open('create');
   $('join-room').onclick=()=>online.open('join');
-  $('same-phone').onclick=()=>{ $('local-stake').hidden=false;document.querySelector<HTMLElement>('#menu .choice')!.hidden=false;again(); };
+  $('same-phone').onclick=()=>{ localChoices=true; $('local-stake').hidden=false;document.querySelector<HTMLElement>('#menu .choice')!.hidden=false;again(); };
   if(online.enabled&&!query.has('debug')) {$('local-stake').hidden=true;document.querySelector<HTMLElement>('#menu .choice')!.hidden=true;}
 
   if(query.has('dono')) {if(online.enabled)online.owner();else openOwner();}

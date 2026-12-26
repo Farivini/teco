@@ -116,3 +116,142 @@ test('alarme real: vez expira uma única vez após 60 s, retrato e nova vez', {s
     }
   }finally{for(const c of clients)c.ws.terminate();}
 });
+
+test('partida natural: 5 clientes jogam até o círculo esvaziar', {skip:!base||process.env.TECO_TEST_FULL!=='1',timeout:240000},async()=>{
+  await RAPIER.init();
+  const tag=crypto.randomUUID().slice(0,5),profiles=Array.from({length:5},(_,i)=>({nick:'J'+tag+i,key:crypto.randomUUID(),shooter:['tradicional','olho','leitosa','carambola','acinho'][i],version:'local-full'}));
+  const created=await fetch(base+'/create',{method:'POST',body:JSON.stringify(profiles[0]),headers:{Origin:origin,'Content-Type':'application/json'}});
+  assert.equal(created.status,200,await created.clone().text());const code=(await created.json()).code as string;
+  const clients:{ws:WebSocket;messages:any[];state?:any}[]=[];
+  const send=(i:number,m:object)=>clients[i].ws.send(JSON.stringify(m));
+  const all=(fn:(s:any)=>boolean,desc:string)=>until(()=>clients.every(c=>c.state&&fn(c.state))?true:undefined,desc);
+  type Shot=Parameters<Match['replay']>[0];
+  function simulate(state:ReturnType<Match['save']>,shot:Shot){
+    const m=Match.load(state),r=m.replay(shot);while(r.running)r.step();const out=m.settle();return {m,out};
+  }
+  /** Legal bot: test possible actual shots with the shared deterministic engine, not fake outcomes. */
+  function choose(state:ReturnType<Match['save']>):Shot{
+    const model=Match.load(state),p=model.who,pos=model.spot();
+    const angleTo=(t:{x:number;z:number})=>Math.atan2(t.x-pos.x,pos.z-t.z);
+    if(model.phase==='order')return {angle:angleTo(RING)+(p-2)*.025,power:.55+(p%3)*.06};
+    const targets=[...model.inRing].sort((a,b)=>Math.hypot(a.x-pos.x,a.z-pos.z)-Math.hypot(b.x-pos.x,b.z-pos.z));
+    let best:Shot={angle:angleTo(targets[0]??RING),power:Math.min(.6,model.limit())},score=-Infinity;
+    const bases=[...targets.slice(0,3).map(angleTo),angleTo(RING)];
+    const offsets=[0,.012,-.012,.027,-.027,.055,-.055,.1,-.1];
+    for(const up of [false,true]){
+      for(const offset of offsets){
+        for(const base of bases){
+          for(const power of [.6,.75,.9,1,.45,.25]){
+            const firm=model.canFirm&&power>=.9,shot:Shot={angle:base+offset,power:Math.min(power,model.limit(firm)),...(up&&{up:true as const}),...(firm&&{firm:true as const})};
+            const {m,out}=simulate(state,shot);
+            if(out.taken>0&&m.inRing.length<model.inRing.length)return shot;
+            // Prefer avoiding an inside stop, and approaching the nearest remaining target.
+            const at=m.rest[p],dist=at?Math.min(...m.inRing.map(t=>Math.hypot(t.x-at.x,t.z-at.z))):400;
+            const value=-dist-(out.kind==='inside'?500:0)+20*(out.stolen>0?1:0)+5*out.taken;
+            if(value>score){score=value;best=shot;}
+          }
+        }
+      }
+    }
+    return best;
+  }
+  try{
+    for(let i=0;i<5;i++){
+      const ws=new WebSocket(base!.replace(/^http/,'ws')+'/room/'+code,{origin}),c={ws,messages:[]} as typeof clients[number];clients.push(c);
+      ws.on('message',raw=>{const m=JSON.parse(raw.toString());c.messages.push(m);if(m.type==='state')c.state=m.state;});
+      await new Promise<void>((r,j)=>{ws.on('open',r);ws.on('error',j);});send(i,{type:'hello',...profiles[i]});
+      await until(()=>c.state,'hello');
+    }
+    await all(s=>s.players.length===5,'cinco');
+    for(let i=0;i<5;i++)send(i,{type:'ready',ready:true});
+    await all(s=>s.players.every((p:any)=>p.ready),'prontos');
+    send(0,{type:'start'});await all(s=>s.phase==='play','começou');
+    const initial=clients[0].state;
+    let settled=new Match(initial.seed,initial.stake,RING,5,AID,initial.players.map((p:any)=>p.shooter),true).save(),count=0;
+    while(settled.phase!=='end'&&count<100){
+      const seq=clients[0].state.seq,p=settled.who,shot=choose(settled);
+      for(const c of clients)c.messages=[];
+      send(p,{type:'shot',seq,shot});
+      await Promise.all(clients.map(c=>until(()=>c.messages.find(m=>m.type==='shot'&&m.seq===seq),'teco '+seq)));
+      const models=clients.map(()=>simulate(settled,shot).m);
+      const summaries=models.map(m=>m.summary());assert.equal(new Set(summaries).size,1,'mesmo resumo em cinco clientes');
+      for(let i=0;i<5;i++)send(i,{type:'snapshot',seq,snapshot:models[i].save(),summary:summaries[i]});
+      await Promise.all(clients.map(c=>until(()=>c.messages.find(m=>m.type==='snapshot'&&m.seq===seq),'retrato '+seq)));
+      for(let i=0;i<5;i++)send(i,{type:'seen',seq});
+      settled=models[0].save();count++;await all(s=>s.seq===seq+1,'abriu nova seq');
+      if(count%5===0||settled.phase==='end')console.log({tecos:count,restantes:settled.marbles.filter(m=>m.place==='ring').length});
+      // Respects the room's per-connection limits, rather than weakening them for testing.
+      await delay(500);
+    }
+    assert.equal(settled.phase,'end','o jogo terminou naturalmente');
+    assert.equal(settled.marbles.filter(m=>m.place==='ring').length,0);
+    await all(s=>s.phase==='end','acerto');
+    const result=clients[0].state;
+    for(const c of clients)assert.deepEqual(c.state.snapshot,settled);
+    assert.equal(result.players.reduce((a:number,p:any)=>a+p.bag,0),25);
+    const m=Match.load(settled);
+    for(let p=0;p<5;p++){assert.equal(result.players[p].bag,5+m.gain(p));assert.equal(result.players[p].wins,p===m.winner?1:0);}
+    console.log({naturais:count,saquinhos:result.players.map((p:any)=>p.bag),resumo:m.summary()});
+  }finally{for(const c of clients)c.ws.terminate();}
+});
+
+test('SQLite da sala e da portaria sobrevivem a reiniciar Wrangler', {skip:process.env.TECO_TEST_RESTART!=='1',timeout:60000},async()=>{
+  await RAPIER.init();
+  const {spawn}=await import('node:child_process'),{mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+  const directory=await mkdtemp(join(tmpdir(),'teco-restart-')),port=18000+crypto.getRandomValues(new Uint16Array(1))[0]%10000;
+  const url='http://127.0.0.1:'+port;
+  let worker:ReturnType<typeof spawn>|undefined;
+  async function start(){
+    worker=spawn(process.execPath,['node_modules/wrangler/bin/wrangler.js','dev','--local','--ip','127.0.0.1','--port',String(port),'--persist-to',directory],{env:{...process.env,WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']});
+    let output='';worker.stdout?.on('data',c=>{output+=String(c);});worker.stderr?.on('data',c=>{output+=String(c);});
+    const end=Date.now()+18000;
+    while(Date.now()<end){try{const r=await fetch(url+'/saude');if(r.ok){assert.equal((await r.json()).ok,true);return;}}catch{/* aguarde */}if(worker.exitCode!==null)throw Error('Wrangler encerrou: '+output.slice(-2000));await delay(200);}
+    throw Error('Wrangler não ficou pronto: '+output.slice(-2000));
+  }
+  async function stop(){
+    const child=worker;if(!child)return;worker=undefined;
+    if(child.exitCode===null)await new Promise<void>(r=>{const timer=setTimeout(()=>child.kill('SIGKILL'),5000);child.once('exit',()=>{clearTimeout(timer);r();});child.kill('SIGTERM');});
+    for(let i=0;i<20;i++){try{await fetch(url+'/saude');}catch{return;}await delay(100);}
+    throw Error('Porta local ainda aberta após parar o Wrangler');
+  }
+  const tag=crypto.randomUUID().slice(0,5),profiles=Array.from({length:2},(_,i)=>({nick:'P'+tag+i,key:crypto.randomUUID(),shooter:'tradicional',version:'local-persist'}));
+  const clients:{ws:WebSocket;state?:any;me?:string;messages:any[]}[]=[];
+  const send=(i:number,m:object)=>clients[i].ws.send(JSON.stringify(m));
+  let code='';
+  async function enter(i:number){
+    const ws=new WebSocket(url.replace(/^http/,'ws')+'/room/'+code,{origin}),c={ws,messages:[]} as typeof clients[number];clients[i]=c;
+    ws.on('message',raw=>{const m=JSON.parse(raw.toString());c.messages.push(m);if(m.type==='state'){c.state=m.state;c.me=m.me;}});
+    await new Promise<void>((r,j)=>{ws.on('open',r);ws.on('error',j);});send(i,{type:'hello',...profiles[i]});
+    await until(()=>c.me,'hello');
+  }
+  const all=(fn:(s:any)=>boolean,desc:string)=>until(()=>clients.every(c=>c.state&&fn(c.state))?true:undefined,desc);
+  try{
+    await start();
+    const created=await fetch(url+'/create',{method:'POST',body:JSON.stringify(profiles[0]),headers:{Origin:origin,'Content-Type':'application/json'}});
+    assert.equal(created.status,200);code=(await created.json()).code;
+    await enter(0);await enter(1);const ids=clients.map(c=>c.me);
+    send(0,{type:'chat',text:'antes de reiniciar'});await all(s=>s.chat.length===1,'chat');
+    for(let i=0;i<2;i++)send(i,{type:'ready',ready:true});await all(s=>s.players.every((p:any)=>p.ready),'pronto');
+    send(0,{type:'start'});await all(s=>s.phase==='play','começo');
+    const initial=clients[0].state,shot={angle:0,power:.5};
+    send(0,{type:'shot',seq:0,shot});await Promise.all(clients.map(c=>until(()=>c.messages.find(m=>m.type==='shot'),'teco')));
+    const model=new Match(initial.seed,initial.stake,RING,2,AID,initial.players.map((p:any)=>p.shooter),true),r=model.replay(shot);while(r.running)r.step();model.settle();
+    for(let i=0;i<2;i++)send(i,{type:'snapshot',seq:0,snapshot:model.save(),summary:model.summary()});
+    await Promise.all(clients.map(c=>until(()=>c.messages.find(m=>m.type==='snapshot'),'retrato')));
+    for(let i=0;i<2;i++)send(i,{type:'seen',seq:0});await all(s=>s.seq===1,'nova vez');
+    const deadline=clients[0].state.deadline;
+    for(const c of clients)c.ws.terminate();await delay(200);await stop();await start();
+    await enter(0);await enter(1);
+    assert.deepEqual(clients.map(c=>c.me),ids);
+    for(const c of clients){assert.equal(c.state.seq,1);assert.equal(c.state.turn,1);assert.equal(c.state.deadline,deadline);assert.equal(c.state.chat[0].text,'antes de reiniciar');assert.deepEqual(c.state.snapshot,model.save());}
+    for(const p of profiles){
+      const res=await fetch(url+'/profile',{method:'POST',body:JSON.stringify(p),headers:{Origin:origin,'Content-Type':'application/json'}});
+      assert.equal((await res.json()).profile.marbles,5);
+    }
+    const bad=await fetch(url+'/profile',{method:'POST',body:JSON.stringify({nick:profiles[0].nick,key:crypto.randomUUID()}),headers:{Origin:origin,'Content-Type':'application/json'}});
+    assert.equal((await bad.json()).ok,false);
+  }finally{
+    for(const c of clients)c.ws.terminate();
+    await stop();await rm(directory,{recursive:true,force:true});
+  }
+});
