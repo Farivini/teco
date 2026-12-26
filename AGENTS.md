@@ -11,7 +11,7 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 - Priorizar fluidez em celular e alternativas de qualidade visual. Suportar retrato e paisagem.
 - Usar a mesma matriz de alturas para malha e colisor. Testar atrito, relevo, pedras, colisões e CCD sob força máxima.
 - Preservar a aparência das bolinhas e o comportamento já aprovado; alterações pontuais com regressões testadas. A V1 é referência histórica; suas bibliotecas e logs antigos não são usados pelo build novo.
-- Manter dependências fixadas e lockfile versionado. Instalar via npm ci; scripts automáticos de instalação desabilitados. Ao mudar dependências, verificar npm audit e, quando possível, assinaturas. Relatar limitações. Sem dados pessoais, credenciais, backend ou assets nesta POC.
+- Manter dependências fixadas e lockfile versionado. Instalar via npm ci; scripts automáticos de instalação desabilitados. Ao mudar dependências, verificar npm audit e, quando possível, assinaturas. Relatar limitações. Sem dados pessoais, credenciais ou assets nesta POC. Backend só para o jogo online aprovado por Vinicius, na pasta `server/` (ver `reference/online/PEDIDO.md`).
 - Projeto `teco` vinculado à Vercel; preview automático por branch. Publicar quando solicitado pelo usuário.
 
 ## Controles decididos
@@ -375,3 +375,10 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - **Saquinho** (`purse.ts`, `teco.saquinhos` no localStorage): por nick e por aparelho. Começa com 5 e acumula. Quem zera ganha 5 no dia seguinte; quem tem alguma fica com o que tem. A aposta não passa do que tem quem tem menos, nem de 7 (`MOST`). O placar da partida mostra só o que se tirou nela. Sair no meio não muda saquinho.
 - **Decisões minhas, a confirmar com ele:** com alguém zerado a partida é amistosa, sem mudar saquinho nem vitória; no fim do tempo, o que sobrou no círculo volta para quem pôs.
 - **Dono:** `rua.html?dono` abre a página que põe e tira burquinhas de cada nick, só daquele aparelho e sem senha. O controle de verdade depende do servidor do online, que deve guardar saquinhos e vitórias.
+
+### 2026-12-26 — Claude → Codex — online para 5, com menu, sala e chat
+**Decisão de Vinicius:** a sala já nasce para 5 (não mais dois primeiro), com menu mínimo e chat livre na sala de espera, na Cloudflare dele. **Codex constrói; Claude só configura a publicação depois.**
+- Pedido completo: `reference/online/PEDIDO.md`. Material de apoio na mesma pasta (contas exatas, estudos e o protótipo de quem assiste, que é antigo e serve só de referência).
+- Codex trabalha em `codex/online`, criada a partir de `claude/laughing-tesla-c8n5ug`. Enquanto isso, Claude não mexe no código do jogo.
+- Nada do online foi implementado ainda. O conector da Cloudflare ligado à sessão só lê os programas da conta, não publica; o caminho previsto é ligar o repositório pelo painel da Cloudflare.
+- **Escolhas de Claude, a confirmar com Vinicius:** aposta padrão de 1 com 5 pessoas; saquinho do online separado do "mesmo celular"; o nick fica com o primeiro aparelho que o usar, com código para trocar de celular; 3 vezes perdidas seguidas tiram da partida.

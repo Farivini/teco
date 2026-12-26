@@ -1,0 +1,500 @@
+diff --git a/rua.html b/rua.html
+index 886f213..a01eb69 100644
+--- a/rua.html
++++ b/rua.html
+@@ -13,6 +13,9 @@
+   <div class="shade" aria-hidden="true"></div>
+   <div class="pill" id="turn" data-player="0"><i class="ball" aria-hidden="true"></i><b id="name">Jogador 1</b></div>
+   <div class="pill" id="points" role="group" aria-label="Burquinhas de cada um"><i class="ball" data-player="0" aria-label="Jogador 1"></i><span class="side"><b id="t0">7</b><span class="focus" id="f0" role="img"><i></i><i></i><i></i></span></span><small>×</small><span class="side"><b id="t1">7</b><span class="focus" id="f1" role="img"><i></i><i></i><i></i></span></span><i class="ball" data-player="1" aria-label="Jogador 2"></i></div>
++  <div id="names" aria-hidden="true"></div>
++  <ol id="board" aria-label="Placar da turma"></ol>
++  <div class="pill" id="vez" data-player="0"></div>
+   <div class="pill" id="force"><em>Força</em><div class="gauge" role="progressbar" aria-label="Força" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power"></i></div></div>
+   <button type="button" id="firm" aria-pressed="false" hidden>Mão Firme</button>
+   <div id="hold" role="group" aria-label="Jeito de segurar"><button type="button" data-hold="reto" aria-pressed="true">Reto</button><button type="button" data-hold="volta" aria-pressed="false">Volta</button><button type="button" data-hold="curva" aria-pressed="false">Curva</button></div>
+diff --git a/src/street/light.ts b/src/street/light.ts
+index 9da106a..31f9523 100644
+--- a/src/street/light.ts
++++ b/src/street/light.ts
+@@ -3,7 +3,8 @@ import type { Baked } from './bake.ts';
+ 
+ /** Fim de tarde: sol baixo, à esquerda e um pouco à frente do jogador. */
+ export const SUN = new THREE.Vector3(-.66, .66, -.36).normalize();
+-export const MAX_MARBLES = 16;
++/** Cabe a turma toda: 6 jogadeiras e 30 burquinhas. */
++export const MAX_MARBLES = 36;
+ export const shared = {
+   tNoise: { value: null as THREE.Texture | null }, tSkin: { value: null as THREE.Texture | null }, tDapple: { value: null as THREE.Texture | null }, tWrinkle: { value: null as THREE.Texture | null },
+   sunDir: { value: SUN },
+diff --git a/src/street/main.ts b/src/street/main.ts
+index 13114fa..1b7f4aa 100644
+--- a/src/street/main.ts
++++ b/src/street/main.ts
+@@ -10,17 +10,27 @@ import { height, RING, TOWN } from './field.ts';
+ import { BAG, Match, type Outcome } from './match.ts';
+ import { nailMaterial, skinMaterial } from './skin.ts';
+ import { createScenery } from './scenery.ts';
+-import { GRIP, SHOOTER_RADIUS, STAND, prepare, TICK, type Round, EFFECT, type Effect } from './round.ts';
++import { dice, GRIP, SHOOTER_RADIUS, STAND, prepare, TICK, type Round, EFFECT, type Effect } from './round.ts';
+ import { calm, FULL, sway } from './nerve.ts';
+ import * as sound from './sound.ts';
++import { createNames } from './names.ts';
++import { createWatch } from './watch.ts';
+ 
+ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+ const canvas = $<HTMLCanvasElement>('view'), loading = $('loading'), query = new URLSearchParams(location.search);
++/** Demonstração da turma, sem rede: `?assistir=N` só assiste a N robôs; `?turma=N` joga com N-1 robôs e assiste à vez deles. `aposta=` escolhe quantas cada um põe. */
++const watching = query.has('assistir'), GROUP = watching || query.has('turma') ? Math.max(2, Math.min(6, Number(query.get(watching ? 'assistir' : 'turma')) || 4)) : 0, BAGS = GROUP ? 5 : BAG;
+ const PLAYERS: Glass[] = [
+   { tint: 0x3fbba6, ribbon: 0xf6eeb8, clear: .85, tilt: 1.25, wave: .42, glow: .8 },
+   { tint: 0xf06a2a, ribbon: 0xfff2cf, second: 0x7a1f10, clear: .70, tilt: 1.05, wave: .40, glow: .9 },
+-];
+-const NAMES = ['Jogador 1', 'Jogador 2'];
++  { tint: 0xf2c230, ribbon: 0x5a2d0c, clear: .72, tilt: .9, wave: .38, glow: 1 },
++  { tint: 0x9a5cf0, ribbon: 0xf6ecff, clear: .80, tilt: 1.15, wave: .40, glow: .9 },
++  { tint: 0xff6fa8, ribbon: 0xffffff, clear: .75, tilt: .8, wave: .36, glow: .95 },
++  { tint: 0x3f8ff2, ribbon: 0xffe9a8, clear: .85, tilt: 1.3, wave: .42, glow: .9 },
++].slice(0, GROUP || 2);
++const NAMES = GROUP ? [watching ? 'Rafa' : 'Você', 'Bia', 'Leo', 'Duda', 'Caio', 'Nina'].slice(0, GROUP) : ['Jogador 1', 'Jogador 2'];
++/** Quem joga do outro lado: aqui, um robô. */
++const remote = (p: number) => !!GROUP && (watching || p > 0);
+ const LOOKS: Glass[] = [
+   { tint: 0xffc61a, ribbon: 0xd42408, clear: .62, tilt: .95, wave: .34, glow: 1 },
+   { tint: 0x1f9420, ribbon: 0xf3efd2, clear: .95, tilt: -.12, wave: .42, glow: .9 },
+@@ -62,16 +72,17 @@ async function run() {
+   /** Suporte: mão e câmera giram em torno do ponto de contato da burquinha. */
+   const rig = new THREE.Group(), wrist = new THREE.Group(); hand.root.position.set(-gripCenter.x, 0, -gripCenter.z); wrist.add(hand.root); rig.add(wrist); scene.add(rig);
+   /** Uma malha por jogadeira e depois uma por burquinha, na mesma numeração de `Match.ids`. */
+-  const balls = [...PLAYERS, ...Array.from({ length: BAG * PLAYERS.length }, (_, i) => LOOKS[(i + 3 * Math.floor(i / BAG)) % LOOKS.length])].map(createMarble); balls.forEach(m => scene.add(m.mesh));
++  const balls = [...PLAYERS, ...Array.from({ length: BAGS * PLAYERS.length }, (_, i) => LOOKS[(i + 3 * Math.floor(i / BAGS)) % LOOKS.length])].map(createMarble); balls.forEach(m => scene.add(m.mesh));
+   const dots = Array.from({ length: 4 }, (_, i) => { const m = new THREE.Mesh(new THREE.CircleGeometry(.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3cf', transparent: true, opacity: i ? .96 : .6, toneMapped: false, fog: false, depthWrite: false })); scene.add(m); return m; });
+   await RAPIER.init();
+   // Um teco de ensaio: o navegador compila a física agora, e não quando o jogador solta o primeiro
+   { const m = new Match(1, 3, RING), r = m.fire(0, .6); for (let i = 0; i < 240 && r.running; i++) r.step(); r.free(); prepare(); }
+ 
+   const camera = new THREE.PerspectiveCamera(FOV.landscape, 1, 2, 60000);
+-  /** aim…flick: na mão; fly: rolando; rest: parou; result: mostra o que aconteceu; pass: passa o celular; return: a mão volta. */
+-  type Phase = 'menu' | 'pass' | 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'result' | 'return' | 'end';
+-  let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9), match = new Match(seed, 3, RING), round: Round | undefined, last: Outcome | undefined;
++  const deal = (stake: number) => new Match(seed, stake, RING, PLAYERS.length, undefined, BAGS);
++  /** watch: a vez é de outro aparelho e aqui só se assiste (watch.ts); aim…flick: na mão; fly: rolando; rest: parou; result: mostra o que aconteceu; pass: passa o celular; return: a mão volta. */
++  type Phase = 'watch' | 'menu' | 'pass' | 'aim' | 'charge' | 'flick' | 'fly' | 'rest' | 'result' | 'return' | 'end';
++  let seed = query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 1e9), match = deal(3), round: Round | undefined, last: Outcome | undefined;
+   let phase: Phase = 'menu', resume: Phase | null = null, origin = { x: 0, y: 0, z: 0 };
+   /** `angle` é onde o jogador mira; `shake` é o tremor somado agora. O teco sai na soma dos dois. */
+   let shake = 0, firm = false, gentle = 1; /** ver AID em match.ts; calculado durante o estalo do dedão */ let lean = 0;
+@@ -85,12 +96,46 @@ async function run() {
+   const plural = (n: number) => `${n} ${n === 1 ? 'burquinha' : 'burquinhas'}`;
+   const show = (id: 'menu' | 'pass' | 'end' | null) => { for (const c of ['menu', 'pass', 'end']) $(c).hidden = c !== id; };
+ 
++  const NONE = { x: 0, y: 0, w: 0, h: 0 }, names = createNames($('names'));
++  /** Placar da turma: total de cada um e, embaixo, quanto está em risco se baterem na jogadeira dele. */
++  function board() {
++    if (!GROUP) return; const list = $('board'), who = phase === 'watch' && watch.stage === 'result' ? watch.shooter : match.who;
++    if (!list.children.length) list.append(...PLAYERS.map((_, p) => { const e = document.createElement('li'); e.dataset.player = String(p); e.innerHTML = '<i class="ball"></i><span></span><b></b><small></small>'; e.children[1].textContent = NAMES[p]; return e; }));
++    match.rest.forEach((_, p) => { const e = list.children[p], won = match.gains(p).length; e.classList.toggle('now', p === who && phase !== 'end'); e.children[2].textContent = String(match.total(p)); e.children[3].textContent = won ? `+${won}` : ''; });
++    const wait = (PLAYERS.length - who) % PLAYERS.length; $('vez').dataset.player = String(who); $('vez').innerHTML = '<i class="ball"></i><b></b><span></span>'; $('vez').children[1].textContent = `Vez de ${NAMES[who]}`; $('vez').children[2].textContent = watching || !wait ? '' : wait === 1 ? 'você é o próximo' : `faltam ${wait} para você`;
++  }
++  /** Parte da tela livre para as bolinhas e os nomes, e os controles à vista: ninguém cobre ninguém. */
++  let area = { free: NONE, walls: [] as (typeof NONE)[] }, measured = '';
++  function free() {
++    const w = canvas.clientWidth, h = canvas.clientHeight, key = `${w}x${h} ${document.body.className} ${phase} ${$('toRival').dataset.side} ${$('toRing').dataset.side} ${$('firm').hidden}`; if (key === measured) return area; measured = key;
++    const box = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, b = box($('board')), v = box($('vez')), tall = h > w, play = phase !== 'watch';
++    const left = !tall && !play ? b.x + b.w + 8 : 8, top = tall ? b.y + b.h + 8 : 8; area = { free: { x: left, y: top, w: w - left - 8, h: (play ? h : v.y) - top - 8 }, walls: play ? [...document.querySelectorAll('#board,#force,#firm,#hold,#stance,.edge,.grip,nav,#hint')].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map(box) : [box(document.querySelector('nav')!)] }; return area;
++  }
++  const watch = createWatch({
++    camera, canvas, balls, names, match: () => match, free, label: p => NAMES[p], everyone: query.get('nomes') === 'todas', settled: (o, before) => { last = o; prepare(); tell(o, before); hud(); }, next: o => advance(o), random: dice(seed),
++  });
++  /** O que aconteceu, com nomes: quem assiste não sabe quem é "o rival". */
++  function tell(o: Outcome, before: number[]) {
++    const me = NAMES[o.who], hurt = match.rest.flatMap((_, p) => p !== o.who && match.total(p) < before[p] ? [NAMES[p]] : []);
++    if (o.kind === 'order') return message(o.taken ? `${me} tirou ${o.taken}` : `${me} não tirou`, 1400);
++    const got = [o.taken && `tirou ${o.taken}`, o.stolen && `levou ${o.stolen} de ${hurt.join(' e ')}`].filter(Boolean).join(' e ');
++    message(o.kind === 'inside' ? `${me} parou dentro${o.returned ? `: devolve ${o.returned}` : ''}` : got ? `${me} ${got}` : o.bare ? `${me} acertou, mas não tinha o que levar` : `${me} errou`, 1700);
++  }
++  /** Passa a imagem para quem assiste, ou devolve o jogo a quem está na vez neste aparelho. */
++  let entry: { at: number; pos: THREE.Vector3; turn: THREE.Quaternion } | null = null; const title = document.title;
++  function seat(now: number, quick = false) {
++    show(null); if (remote(match.who)) { document.title = title; raiseHand(false); phase = 'watch'; watch.begin(now, quick); return hud(); }
++    const came = phase === 'watch'; if (came) entry = { at: now, pos: camera.position.clone(), turn: camera.quaternion.clone() }; turn(); raiseHand(true); phase = 'return'; since = now;
++    if (came || !match.log.length) { message('Sua vez!', 1500); document.title = 'Sua vez! · Teco'; sound.call(); } hud();
++  }
++  const raiseHand = (on: boolean) => { hand.root.visible = on; };
++
+   function hud() {
+     dirty = true; const playing = phase !== 'menu' || !!resume;
+     $('name').textContent = NAMES[match.who]; $('turn').dataset.player = String(match.who); $('t0').textContent = String(match.total(0)); $('t1').textContent = String(match.total(1));
+-    match.focus.forEach((v, p) => { const bar = $(`f${p}`); bar.setAttribute('aria-label', `Mão Firme: ${v} de ${FULL}`); [...bar.children].forEach((d, i) => d.classList.toggle('on', i < v)); });
++    board(); match.focus.forEach((v, p) => { const bar = $(`f${p}`); if (!bar) return; bar.setAttribute('aria-label', `Mão Firme: ${v} de ${FULL}`); [...bar.children].forEach((d, i) => d.classList.toggle('on', i < v)); });
+     const offer = match.canFirm && (phase === 'aim' || phase === 'charge' || phase === 'flick' || phase === 'return'); if (!offer && phase !== 'fly') firm = false; $('firm').hidden = !offer; $('firm').setAttribute('aria-pressed', String(firm)); $('force').classList.toggle('firm', firm);
+-    document.body.classList.toggle('idle', !playing); const ready = phase === 'aim'; document.body.classList.toggle('ready', ready); document.body.classList.toggle('pulling', phase === 'charge'); coach();
++    document.body.classList.toggle('idle', !playing); document.body.classList.toggle('watching', phase === 'watch'); const ready = phase === 'aim'; document.body.classList.toggle('ready', ready); document.body.classList.toggle('pulling', phase === 'charge'); coach();
+     $('low').setAttribute('aria-pressed', String(!standing[match.who])); $('high').setAttribute('aria-pressed', String(standing[match.who]));
+     const now = held[match.who]; document.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach(b => { const curve = b.dataset.hold === 'curva', on = curve ? now === 'esquerda' || now === 'direita' : b.dataset.hold === now; b.setAttribute('aria-pressed', String(on)); if (curve) { b.textContent = on ? now === 'esquerda' ? '← Curva' : 'Curva →' : 'Curva'; b.setAttribute('aria-label', on ? `Curva para a ${now}` : 'Curva'); } });
+     Object.assign(loading.dataset, { phase, who: String(match.who), stage: match.phase, shots: String(match.log.length), ring: String(match.inRing.length), totals: `${match.total(0)}-${match.total(1)}`, last: last?.kind ?? '' });
+@@ -104,6 +149,8 @@ async function run() {
+     if ($('hint').textContent !== text) $('hint').textContent = text;
+   }
+   const facing = (p: { x: number; z: number }) => { const s = match.spot(); return Math.atan2(p.x - s.x, s.z - p.z); };
++  /** A jogadeira rival para onde a seta vira: com mais de uma, a próxima em sentido horário, e tocar de novo segue a volta. */
++  function foe() { if (!GROUP) return match.rest[1 - match.who]; let best = Infinity, found: { x: number; z: number } | null = null; match.rest.forEach((r, p) => { if (!r || p === match.who) return; const d = (facing(r) - angle + 4 * Math.PI) % (2 * Math.PI); if (d > .12 && d < best) { best = d; found = r; } }); return found; }
+   /** Coloca a mão e a câmera atrás da jogadeira da vez, voltadas para o meio do círculo. */
+   function turn() { angle = facing(RING); power = 0; shake = 0; tilt = 0; focus = 0; swing = null; firm = false; tip = ''; pointer = null; hand.hold(gripOf(held[match.who])); tall = +standing[match.who]; shadows = true; follow.z = 0; gauge(); raise(); adapt(); }
+   const gripOf = (e: Effect): Grip => e === 'reto' || e === 'volta' ? e : 'curva';
+@@ -126,7 +173,7 @@ async function run() {
+     // Nas duas primeiras partidas do aparelho a mão treme pela metade; o cartão avisa.
+     let played = 9; try { played = Number(localStorage.getItem('teco.partidas') ?? 0); localStorage.setItem('teco.partidas', String(played + 1)); } catch { /* sem armazenamento */ }
+     gentle = played < 2 ? .5 : 1;
+-    match = new Match(seed++, stake, RING); round = undefined; last = undefined; resume = null; wiped = sunk = false; sent = took = robbed = 0; balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn();
++    match = deal(stake); seed++; round = undefined; last = undefined; resume = null; wiped = sunk = false; sent = took = robbed = 0; balls.forEach(m => m.mesh.quaternion.identity()); message('', 0); sound.wake(); turn(); if (GROUP) { watch.cut(); return seat(performance.now()); }
+     handOver('Tira-início: jogue de trás da linha. Começa quem tirar mais do círculo. Se ninguém tirar, quem chegar mais perto.' + (gentle < 1 ? ' Primeiras partidas: a mão treme menos com força demais.' : ''));
+   }
+   function handOver(text: string) {
+@@ -150,8 +197,9 @@ async function run() {
+   function advance(o: Outcome) {
+     if (o.kind === 'end') {
+       phase = 'end'; const w = match.winner; $('total').textContent = w < 0 ? 'Empate!' : `${NAMES[w]} ganhou!`; $('end').dataset.player = String(w);
+-      $('summary').textContent = `${NAMES[0]}: ${plural(match.total(0))}. ${NAMES[1]}: ${plural(match.total(1))}.`; show('end'); $('again').focus({ preventScroll: true }); return hud();
++      if (GROUP) { const order = match.rest.map((_, p) => p).sort((a, b) => match.total(b) - match.total(a)); $('summary').textContent = order.map(p => `${1 + order.filter(q => match.total(q) > match.total(p)).length}º ${NAMES[p]}: ${match.total(p)}`).join('\n'); if (w === 0 && !watching) $('total').textContent = 'Você ganhou!'; raiseHand(false); } else $('summary').textContent = `${NAMES[0]}: ${plural(match.total(0))}. ${NAMES[1]}: ${plural(match.total(1))}.`; show('end'); $('again').focus({ preventScroll: true }); return hud();
+     }
++    if (GROUP && (o.kind !== 'again' || remote(match.who))) return seat(performance.now(), o.kind === 'again');
+     turn();
+     if (o.kind === 'again') { phase = 'return'; since = performance.now(); return hud(); }
+     if (o.kind === 'order') return handOver(o.first === undefined ? 'Sua vez no tira-início. Jogue de trás da linha.' : `Você começa: ${o.more ? 'tirou mais do círculo' : 'chegou mais perto'}. Tirou e saiu do círculo, joga de novo.`);
+@@ -198,7 +246,7 @@ async function run() {
+   canvas.addEventListener('pointercancel', cancel); canvas.addEventListener('lostpointercapture', e => { if (pointer === e.pointerId) cancel(); }); addEventListener('blur', cancel);
+   // Teclado: setas viram e dão força, espaço solta, Esc desiste, C muda a postura, 1 a 3 a pegada (3 de novo troca o lado), Q alterna rival e círculo
+   addEventListener('keydown', e => {
+-    if (pointer !== null || phase !== 'aim' && phase !== 'charge') return; const rival = match.rest[1 - match.who];
++    if (pointer !== null || phase !== 'aim' && phase !== 'charge') return; const rival = foe();
+     if (e.key === 'Escape') cancel();
+     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { swing = null; angle += (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey || phase === 'charge' ? .004 : .03); raise(); dirty = shadows = true; }
+     else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (phase === 'aim') { if (e.key === 'ArrowDown') return; arm(); } power = cock = clamp(power + (e.key === 'ArrowUp' ? .05 : -.05)); if (power < .05) cancel(); coach(); gauge(); dirty = true; }
+@@ -209,7 +257,7 @@ async function run() {
+   });
+   $('low').onclick = () => stance(false); $('high').onclick = () => stance(true);
+   document.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach(b => b.onclick = () => { hold(b.dataset.hold!); b.blur(); });
+-  $('toRival').onclick = () => { const r = match.rest[1 - match.who]; if (r) turnTo(facing(r)); }; $('toRing').onclick = () => turnTo(facing(RING));
++  $('toRival').onclick = () => { const r = foe(); if (r) turnTo(facing(r)); }; $('toRing').onclick = () => turnTo(facing(RING));
+   const assist = () => $('help').setAttribute('aria-pressed', String(help)); assist();
+   $('help').onclick = () => { help = !help; assist(); try { localStorage.setItem('teco.ajuda', help ? '1' : '0'); } catch { /* sem armazenamento */ } };
+   $('firm').onclick = () => { if (!match.canFirm || phase !== 'aim') return; firm = !firm; $('firm').blur(); hud(); };
+@@ -241,7 +289,7 @@ async function run() {
+       if (!round.running && now - since > 700) { phase = 'rest'; since = now; power = 0; gauge(); hud(); }
+     } else if (phase === 'rest' && now - since > 350) {
+       // A contagem do Round inclui a jogadeira rival; quem decide o que vale é a partida.
+-      last = match.settle(); round = undefined; prepare(); phase = 'result'; since = now; shadows = true; report(last); hud();
++      const before = match.rest.map((_, p) => match.total(p)); last = match.settle(); round = undefined; prepare(); phase = 'result'; since = now; shadows = true; if (GROUP) { took = robbed = 0; tell(last, before); } else report(last); hud();
+     } else if (phase === 'result' && now - since > (last!.kind === 'again' ? 900 : 1500)) { advance(last!); dirty = true; }
+     else if (phase === 'return') { dirty = shadows = true; if (now - since > 620) { phase = 'aim'; hud(); } }
+     if (clearAt && now > clearAt) { $('message').textContent = ''; clearAt = 0; }
+@@ -276,7 +324,7 @@ async function run() {
+       const held = aiming || phase === 'return'; match.rest.forEach((s, p) => { if (s && !(held && p === match.who)) ground(p, s.x, s.z, SHOOTER_RADIUS); });
+       if (held) { const { mesh } = balls[match.who]; mesh.visible = true; mesh.position.copy(offset.set(tremble + slide, gripCenter.y, drawn)).applyAxisAngle(up, -angle).add(rig.position); mesh.scale.setScalar(shooterRadius * (phase === 'return' ? Math.max(.001, 1 - travel) : 1)); mesh.quaternion.copy(turned.setFromAxisAngle(up, -angle)); }
+     }
+-    let used = 0; for (const { mesh, glow } of balls) if (mesh.visible) { const p = mesh.position; shared.marbles.value[used].set(p.x, p.y, p.z, mesh.scale.x); shared.glass.value[used++].copy(glow); } shared.marbleCount.value = used;
++    lights();
+ 
+     // Ajuda de mira, desligada por padrão: risco curto à frente da mão e, de pé, onde a burquinha vai cair
+     const guide = help && (phase === 'aim' || phase === 'charge'), sin = Math.sin(angle + shake), cos = Math.cos(angle + shake), up2 = standing[match.who], bow = held[match.who] === 'direita' ? 1 : held[match.who] === 'esquerda' ? -1 : 0;
+@@ -291,23 +339,29 @@ async function run() {
+     const ahead = Math.max(follow.z * .3, follow.z - 38), pitch = mix(view.pitch + (portrait ? 0 : .02) + .05 * focus - tilt, .40, travel);
+     camPos.set(follow.x * travel, mix(view.eye, 44 - origin.y, travel), view.back - ahead * travel).applyAxisAngle(up, -angle).add(rig.position);
+     camTo.set(0, -Math.sin(pitch), -Math.cos(pitch)).applyAxisAngle(up, -angle); camera.position.copy(camPos); camera.lookAt(camTo.add(camPos));
++    if (entry) { const t = ease(clamp((now - entry.at) / 620)); camera.position.lerpVectors(entry.pos, camera.position, t); camera.quaternion.slerpQuaternions(entry.turn, camera.quaternion, t); dirty = true; if (t === 1) entry = null; }
+     camera.updateMatrixWorld(); // sem isto, a projeção abaixo usaria a câmera do quadro anterior
+     if (phase === 'aim') { compass(); locate(); }
+     if (query.has('camera')) { const [x, y, z] = query.get('camera')!.split(',').map(Number); camera.position.set(x, y, z); camera.lookAt(0, 4, -22); }
+     if (query.has('crop')) { const [x, y, w, h] = query.get('crop')!.split(',').map(Number); camera.setViewOffset(1672, 941, x, y, w, h); }
+-    sun.target.position.set(origin.x + 2 * Math.sin(-angle), origin.y, origin.z + 2 * Math.cos(angle)); sun.position.copy(SUN).multiplyScalar(100).add(sun.target.position);
++    aimSun(origin.x + 2 * Math.sin(-angle), origin.y, origin.z + 2 * Math.cos(angle));
+   }
++  function aimSun(x: number, y: number, z: number) { sun.target.position.set(x, y, z); sun.position.copy(SUN).multiplyScalar(100).add(sun.target.position); }
+   /** Setas na borda para o que ficou fora do quadro: a jogadeira rival e o círculo. */
+   function compass() {
+-    const half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect), rival = match.rest[1 - match.who];
++    const half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect), rival = foe();
+     for (const [id, target] of [['toRival', rival], ['toRing', RING]] as const) { const d = target ? wrap(facing(target) - angle) : 0, side = !target || Math.abs(d) < half * .92 ? '' : d < 0 ? 'left' : 'right', e = $(id); if (e.dataset.side !== side) { e.dataset.side = side; e.hidden = !side; } }
+-    $('toRival').dataset.player = String(1 - match.who);
++    $('toRival').dataset.player = String(match.rest.indexOf(rival));
+   }
++  function lights() { let used = 0; for (const { mesh, glow } of balls) if (mesh.visible) { const p = mesh.position; shared.marbles.value[used].set(p.x, p.y, p.z, mesh.scale.x); shared.glass.value[used++].copy(glow); } shared.marbleCount.value = used; }
+   let slow = 0, frames = 0;
+   /** Resolução conforme o ritmo do último teco. Só muda entre jogadas: realocar a imagem no meio do movimento dá engasgo. */
+   function adapt() { if (frames > 40 && (slow > 24 && ratio > .6 || slow < 17.5 && ratio < 1)) { ratio = clamp(ratio + (slow > 24 ? -.14 : .07), .6, 1); resize(); } frames = 0; }
+   function frame(now: number) {
+-    const dt = Math.min(.08, (now - before) / 1000); before = now; build(); update(now, dt); place(now, dt);
++    const dt = Math.min(.08, (now - before) / 1000); before = now; build();
++    if (phase === 'watch') { watch.update(now, dt); if (clearAt && now > clearAt) { $('message').textContent = ''; clearAt = 0; } }
++    if (phase === 'watch' || GROUP && phase === 'end') { watch.place(now, dt); lights(); aimSun(RING.x, 0, RING.z); dirty = true; }
++    else { update(now, dt); if ((phase as Phase) !== 'watch') { place(now, dt); if (GROUP && (dirty || phase === 'aim')) { if (phase === 'menu') names.hide(); else watch.tag(dt, free().free, area.walls, phase !== 'fly' && phase !== 'rest' && phase !== 'result'); } } }
+     if (dirty) {
+       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
+       renderer.render(scene, camera);
+@@ -316,13 +370,14 @@ async function run() {
+     }
+     requestAnimationFrame(frame);
+   }
+-  if (query.has('debug')) Object.assign(window, { teco: { scene, renderer, camera, hand, sun, get match() { return match; }, turn: () => { turn(); show(null); resume = null; phase = 'aim'; hud(); } } });
++  if (query.has('debug')) Object.assign(window, { teco: { watch, seat, names, scene, renderer, camera, hand, sun, get match() { return match; }, turn: () => { turn(); show(null); resume = null; phase = 'aim'; hud(); } } });
+   // Ainda sob a tela de abertura, um quadro com tudo à vista: nenhum material fica para compilar quando a pessoa virar
+   function warm() {
+     const kept: [THREE.Object3D, boolean, boolean][] = []; scene.traverse(o => { kept.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+     renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); for (const [o, visible, culled] of kept) { o.visible = visible; o.frustumCulled = culled; }
+   }
++  if (GROUP) document.body.classList.add('group');
+   turn(); show('menu'); hud(); resize(); before = performance.now(); place(before, 0); warm(); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
+-  loading.dataset.result = 'ok'; requestAnimationFrame(frame);
++  if (GROUP) start(Math.max(1, Math.min(BAGS, Number(query.get('aposta')) || 2))); loading.dataset.result = 'ok'; requestAnimationFrame(frame);
+ }
+ run().catch(error => { loading.dataset.result = 'error'; loading.querySelector('span')!.textContent = 'Não foi possível abrir a cena 3D neste aparelho.'; console.error(error); });
+diff --git a/src/street/match.ts b/src/street/match.ts
+index 10542b1..bb99a58 100644
+--- a/src/street/match.ts
++++ b/src/street/match.ts
+@@ -55,13 +55,13 @@ export class Match {
+   /** O que cada um tirou na última vez que jogou. */
+   private haul: Set<number>[];
+   private random: () => number;
+-  readonly seed: number; readonly stake: number; readonly ring: Ring; readonly players: number; private readonly help: typeof AID;
++  readonly seed: number; readonly stake: number; readonly ring: Ring; readonly players: number; /** burquinhas de cada um no começo */ readonly bag: number; private readonly help: typeof AID;
+ 
+-  constructor(seed: number, stake: number, ring: Ring, players = 2, help = AID) {
+-    this.seed = seed; this.help = help; this.stake = stake; this.ring = ring; this.players = players; this.random = dice(seed);
++  constructor(seed: number, stake: number, ring: Ring, players = 2, help = AID, bag = BAG) {
++    this.bag = bag; this.seed = seed; this.help = help; this.stake = stake; this.ring = ring; this.players = players; this.random = dice(seed);
+     this.rest = Array(players).fill(null); this.focus = Array(players).fill(0); this.haul = Array.from({ length: players }, () => new Set());
+     // O mesmo sorteio de tamanhos para todos: ninguém começa em vantagem.
+-    const sizes = Array.from({ length: BAG }, () => drawSize(this.random));
++    const sizes = Array.from({ length: bag }, () => drawSize(this.random));
+     for (let p = 0; p < players; p++) sizes.forEach((radius, i) => this.marbles.push({ id: this.marbles.length, radius, x: 0, z: 0, place: i < stake ? 'ring' : 'bag', holder: p, won: false }));
+     this.spread(this.inRing);
+   }
+@@ -70,6 +70,8 @@ export class Match {
+   get winner() { const t = this.rest.map((_, p) => this.total(p)), best = Math.max(...t), top = t.flatMap((v, p) => v === best ? [p] : []); return top.length === 1 ? top[0] : -1; }
+   /** Bolinhas no chão além da jogadeira da vez. */
+   others(): Target[] { return [...this.rivals().map(p => ({ ...this.rest[p]!, radius: SHOOTER_RADIUS })), ...this.inRing.map(({ x, z, radius }) => ({ x, z, radius }))]; }
++  /** O que esta pessoa ganhou na partida e ainda tem. */
++  gains(player: number) { return this.marbles.filter(m => m.place === 'bag' && m.won && m.holder === player); }
+   private rivals() { return this.rest.flatMap((r, p) => r && p !== this.who ? [p] : []); }
+   spot() { return this.rest[this.who] ?? LINE; }
+   /** Centro da burquinha na mão, para esta direção de mira. */
+diff --git a/src/street/names.ts b/src/street/names.ts
+new file mode 100644
+index 0000000..af36711
+--- /dev/null
++++ b/src/street/names.ts
+@@ -0,0 +1,46 @@
++/**
++ * Nomes em cima das jogadeiras. São etiquetas de tela (HTML), sempre do mesmo tamanho: legíveis de longe e de perto. Cada uma procura
++ * o lugar mais perto da sua bolinha onde não tape outra bolinha, outra etiqueta nem o placar; se precisar se afastar, um fio liga as duas.
++ * Nunca recebem toque.
++ */
++export type Tag = { /** posição na tela (px) e raio da bolinha */ x: number; y: number; r: number; player: number; text: string; /** é a vez dela */ now: boolean };
++export type Box = { x: number; y: number; w: number; h: number };
++type Label = { el: HTMLElement; line: HTMLElement; text: string; w: number; h: number; dx: number; dy: number; spot: number; alive: boolean };
++const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
++const over = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
++/** Lugares em volta da bolinha, do preferido ao menos bom: acima, cada vez mais alto e de lado, e por fim abaixo. */
++const SPOTS: [side: number, up: number][] = [[0, 1], [.62, 1], [-.62, 1], [0, 2.15], [.8, 2.15], [-.8, 2.15], [0, 3.3], [1, 0], [-1, 0], [.8, 3.3], [-.8, 3.3], [0, -1], [0, 4.45], [1.1, 1.6], [-1.1, 1.6], [0, 5.6], [1, -1], [-1, -1], [1.5, 2.15], [-1.5, 2.15], [0, -2.2], [1.8, .6], [-1.8, .6]];
++
++export function createNames(root: HTMLElement) {
++  const labels = new Map<number, Label>();
++  const make = (id: number) => { const el = document.createElement('b'), line = document.createElement('i'); el.className = 'tag'; line.className = 'thread'; root.append(line, el); const l: Label = { el, line, text: '', w: 0, h: 0, dx: 0, dy: 0, spot: -1, alive: false }; labels.set(id, l); return l; };
++  /** `free` é a parte da tela sem placar nem botões; `marbles` são as outras bolinhas à vista; `walls`, os controles. */
++  function place(tags: Map<number, Tag>, marbles: { x: number; y: number; r: number }[], free: Box, walls: Box[], dt: number) {
++    for (const [id, l] of labels) if (!tags.has(id)) { l.el.style.opacity = l.line.style.opacity = '0'; l.alive = false; }
++    const done: Box[] = [], order = [...tags].sort(([, a], [, b]) => +b.now - +a.now || b.y - a.y);
++    for (const [id, t] of order) {
++      const l = labels.get(id) ?? make(id);
++      if (l.text !== t.text) { l.text = l.el.textContent = t.text; l.w = 0; } l.el.dataset.player = l.line.dataset.player = String(t.player);
++      if (l.el.classList.contains('now') !== t.now) { l.el.classList.toggle('now', t.now); l.w = 0; } if (!l.w) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
++      const gap = t.r + 7; let best = Infinity, spot = 0, at: Box = { x: 0, y: 0, w: l.w, h: l.h };
++      SPOTS.forEach(([side, up], i) => {
++        const cy = up === 0 ? t.y : up < 0 ? t.y + gap + l.h / 2 : t.y - gap - l.h * (up - .5), cx = t.x + side * (up === 0 ? gap + l.w / 2 : l.w * .62);
++        // dentro da tela: a etiqueta desliza até caber, e paga pelo quanto deslizou
++        const x = Math.max(free.x, Math.min(free.x + free.w - l.w, cx - l.w / 2)), y = Math.max(free.y, Math.min(free.y + free.h - l.h, cy - l.h / 2)), b = { x, y, w: l.w, h: l.h };
++        let cost = i * 1.2 + (Math.abs(x + l.w / 2 - cx) + Math.abs(y + l.h / 2 - cy)) * .25 + (l.alive && l.spot !== i ? 5 : 0); if (cost >= best) return;
++        for (const d of done) cost += over({ x: x - 3, y: y - 3, w: l.w + 6, h: l.h + 6 }, d) * .6; for (const w of walls) cost += over({ x: x - 4, y: y - 4, w: l.w + 8, h: l.h + 8 }, w) * 1.2;
++        for (const m of marbles) { const near = Math.hypot(m.x - Math.max(x, Math.min(x + l.w, m.x)), m.y - Math.max(y, Math.min(y + l.h, m.y))); if (near < m.r + 1) cost += 14 + m.r - near; }
++        if (cost < best) { best = cost; spot = i; at = b; }
++      });
++      const dx = at.x + at.w / 2 - t.x, dy = at.y + at.h / 2 - t.y, k = l.alive ? 1 - Math.exp(-dt * 11) : 1; l.dx += (dx - l.dx) * k; l.dy += (dy - l.dy) * k; l.spot = spot; l.alive = true; done.push(at);
++      l.dx = clamp(t.x + l.dx, free.x + l.w / 2, free.x + free.w - l.w / 2) - t.x; l.dy = clamp(t.y + l.dy, free.y + l.h / 2, free.y + free.h - l.h / 2) - t.y;
++      l.el.style.transform = `translate(${(t.x + l.dx - l.w / 2).toFixed(1)}px,${(t.y + l.dy - l.h / 2).toFixed(1)}px)`; l.el.style.opacity = '1';
++      // O fio vai da borda da etiqueta à borda da bolinha.
++      const reach = Math.min(Math.abs(l.dy) > 1e-3 ? l.h / 2 / Math.abs(l.dy) : 9, Math.abs(l.dx) > 1e-3 ? l.w / 2 / Math.abs(l.dx) : 9), full = Math.hypot(l.dx, l.dy), start = 1 - Math.min(1, reach), length = full * start - t.r - 1;
++      if (length > 3) { l.line.style.opacity = '1'; l.line.style.transform = `translate(${(t.x + l.dx * start).toFixed(1)}px,${(t.y + l.dy * start).toFixed(1)}px) rotate(${Math.atan2(-l.dy, -l.dx).toFixed(3)}rad) scaleX(${length.toFixed(1)})`; } else l.line.style.opacity = '0';
++    }
++  }
++  /** Aviso curto que sobe e some: +1 onde a burquinha saiu, −3 em quem perdeu. */
++  function pop(text: string, player: number, x: number, y: number) { const e = document.createElement('b'); e.className = 'pop'; e.textContent = text; e.dataset.player = String(player); e.style.left = `${x}px`; e.style.top = `${y}px`; root.append(e); setTimeout(() => e.remove(), 1500); }
++  return { place, pop, hide: () => place(new Map(), [], { x: 0, y: 0, w: 1, h: 1 }, [], 0) };
++}
+diff --git a/src/street/robot.ts b/src/street/robot.ts
+new file mode 100644
+index 0000000..6e0534a
+--- /dev/null
++++ b/src/street/robot.ts
+@@ -0,0 +1,13 @@
++import type { Match } from './match.ts';
++import { SHOOTER_RADIUS, STAND } from './round.ts';
++
++/** Robô só para a demonstração de assistir: faz o papel de quem jogaria do outro lado. Erra como gente. */
++export function robot(match: Match, random: () => number, error = 1.8) {
++  const s = match.spot(), DEG = Math.PI / 180, normal = () => Math.sqrt(-2 * Math.log(random() + 1e-12)) * Math.cos(2 * Math.PI * random()), far = (t: { x: number; z: number }) => Math.hypot(t.x - s.x, t.z - s.z);
++  const hope = (t: { x: number; z: number }, r: number) => { const w = Math.asin(Math.min(1, (r + SHOOTER_RADIUS) * .8 / Math.max(3, far(t)))) / DEG; return 1 - Math.exp(-((w / error) ** 2) * .6); };
++  const near = [...match.inRing].sort((a, b) => far(a) - far(b)), pick = near[Math.floor(random() * Math.min(3, near.length))]; let target: { x: number; z: number } = pick, best = hope(pick, pick.radius), rival = false;
++  if (match.phase === 'play') match.rest.forEach((r, p) => { const v = r && p !== match.who ? hope(r, SHOOTER_RADIUS) * match.gains(p).length * (.8 + .4 * random()) : 0; if (v > best) { best = v; target = r!; rival = true; } });
++  const d = far(target), firm = match.canFirm && random() < .7, up = !firm && !rival && d > 40 && random() < .15;
++  const power = up ? (d - 3 + normal() * 5 - STAND.near) / (STAND.far - STAND.near) : firm ? .9 : rival ? Math.min(.85, .28 + d / 420 + .25 * random()) : Math.min(.8, .33 + d / 380 + .22 * random());
++  return { angle: Math.atan2(target.x - s.x, s.z - target.z) + normal() * error * DEG, power: Math.max(.05, Math.min(1, power)), firm, up };
++}
+diff --git a/src/street/sound.ts b/src/street/sound.ts
+index 7bae083..843bfc9 100644
+--- a/src/street/sound.ts
++++ b/src/street/sound.ts
+@@ -26,6 +26,8 @@ export const glass = (speed: number) => { const k = Math.max(.14, Math.min(1, sp
+ export const stone = (speed: number) => { const k = Math.max(.12, Math.min(1, speed / 3)); play(1500, .05, .5 * k, true); play(310, .07, .34 * k, false, 150); play(3300, .035, .12 * k); if (speed > .8) buzz(12); };
+ /** Queda na terra batida. */
+ export const dirt = (speed: number) => { const k = Math.max(.15, Math.min(1, speed / 6)); play(240, .09, .7 * k, true); play(120, .1, .3 * k, false, 60); };
++/** Sua vez: três notas e uma vibração, para quem estava distraído. */
++export const call = () => { [660, 880, 1320].forEach((f, i) => setTimeout(() => play(f, .22, .16), i * 130)); try { navigator.vibrate?.([90, 60, 90]); } catch { /* indisponível */ } };
+ export const goal = (combo: number) => play(1050 + combo * 175, .24, .13);
+ export const rolling = (speed: number) => { if (!ac || !roll) return; tone.frequency.value = 150 + speed * 160; roll.gain.setTargetAtTime(Math.min(.14, speed * .06), ac.currentTime, .03); };
+ export const toggle = () => { enabled = !enabled; wake(); if (ac) master.gain.value = enabled ? .6 : 0; return enabled; };
+diff --git a/src/street/style.css b/src/street/style.css
+index 0f7473b..3fe54d7 100644
+--- a/src/street/style.css
++++ b/src/street/style.css
+@@ -56,3 +56,34 @@ button:focus-visible{outline:.2em solid #ffd471;outline-offset:.15em}
+ 
+ /* O botão da Mão Firme ocupa a linha do texto de ajuda. */
+ #firm:not([hidden])~#hint{display:none}
++
++/* Turma: nomes nas jogadeiras, placar de até seis e a tela de quem assiste. */
++#names{position:fixed;inset:0;pointer-events:none;overflow:hidden}
++[data-player="2"]{--mine:#f2c230}[data-player="3"]{--mine:#b58bff}[data-player="4"]{--mine:#ff86b5}[data-player="5"]{--mine:#62a8ff}
++.tag,.thread,.pop{position:absolute;left:0;top:0;opacity:0;will-change:transform}
++.tag{padding:.28em .6em .32em;border-radius:1em;font-size:13px;font-weight:800;line-height:1;color:#fff8ea;background:#17120ee0;box-shadow:inset 0 0 0 1.5px var(--mine),0 1px 5px #0009;white-space:nowrap;transition:opacity .2s}
++.tag.now{font-size:16px;font-weight:900;color:#1c1206;background:var(--mine);box-shadow:0 0 0 2px #fff8ea,0 2px 9px #000b;z-index:1}
++.thread{width:1px;height:1.6px;margin-top:-.8px;transform-origin:0 50%;background:var(--mine);box-shadow:0 0 2px #000a;transition:opacity .2s}
++.pop{font-size:22px;font-weight:900;font-style:italic;color:var(--mine);text-shadow:0 0 3px #000,0 1px 4px #000;animation:pop 1.4s ease-out forwards}
++@keyframes pop{0%{opacity:0;transform:translate(-50%,-60%) scale(.6)}15%{opacity:1;transform:translate(-50%,-130%) scale(1.15)}70%{opacity:1}100%{opacity:0;transform:translate(-50%,-260%)}}
++#board,#vez{display:none}.group #board{position:fixed;display:flex;gap:4px;margin:0;padding:0;list-style:none;pointer-events:none}.group :is(#turn,#points){display:none}
++#board li{position:relative;display:grid;align-items:center;border-radius:10px;background:#17120ed9;box-shadow:inset 0 0 0 1px #c98f3c66}
++#board li.now{background:var(--mine)!important;color:#1c1206;box-shadow:0 0 0 2px #fff8ea,0 2px 8px #0009!important}
++#board .ball{width:12px;height:12px}#board span{font-size:12px;font-weight:700;overflow:hidden;text-overflow:clip;white-space:nowrap}#board b{font-size:18px;font-weight:900;font-style:italic}#board small{font-size:11px;font-weight:800;color:#ffd257}#board .now small{color:inherit}
++.group.idle #board{visibility:hidden}.pulling #names{opacity:.35}
++.watching :is(#force,#firm,#hold,#stance,.edge,.grip,#hint,nav #reset){display:none}
++.watching #vez{display:flex;left:50%;transform:translateX(-50%);bottom:max(1.5em,env(safe-area-inset-bottom));gap:.7em;border-color:var(--mine)}#vez b{font-size:16px;font-style:normal}#vez span{font-size:13px;font-weight:700;opacity:.85}#vez span:empty{display:none}
++@media(orientation:portrait){
++  .group #board{left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top))}
++  #board li{flex:1 1 0;min-width:0;max-width:96px;grid-template:auto auto/auto auto auto;justify-content:center;column-gap:4px;row-gap:3px;padding:6px 3px;text-align:center;min-height:46px}#board span{grid-area:2/1/3/4}#board li:nth-last-child(n+5) .ball,#board li:nth-last-child(n+5)~li .ball{display:none}#board li:nth-last-child(n+5),#board li:nth-last-child(n+5)~li{box-shadow:inset 0 3px 0 var(--mine),inset 0 0 0 1px #c98f3c66}
++  .watching #vez{left:max(1.4em,env(safe-area-inset-left));transform:none}
++}
++@media(orientation:landscape){
++  .group.watching #board{left:max(8px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));flex-direction:column}
++  .watching #board li{grid-template:auto/12px 5.2em 1.2em 1.6em;column-gap:7px;padding:5px 6px 5px 9px;min-height:30px}
++  .group:not(.watching) #board{right:max(8px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));display:grid;grid-template-columns:repeat(3,auto);gap:3px}
++  .group:not(.watching) #board li{grid-template:auto/auto auto;column-gap:4px;padding:3px 7px;border-radius:8px}.group:not(.watching) #board :is(span,small){display:none}.group:not(.watching) #board b{font-size:14px}.group:not(.watching) #board .ball{width:10px;height:10px}
++}
++@media(orientation:landscape) and (max-height:480px){.group #firm{top:62px}}
++.watching #message{top:auto;bottom:calc(max(1.5em,env(safe-area-inset-bottom)) + 2.1em);font-size:clamp(22px,2.3em,30px)}
++.group #summary{white-space:pre-line}.group.idle #vez{display:none}
+diff --git a/src/street/watch.ts b/src/street/watch.ts
+new file mode 100644
+index 0000000..3208e7c
+--- /dev/null
++++ b/src/street/watch.ts
+@@ -0,0 +1,90 @@
++import * as THREE from 'three';
++import { height, RING } from './field.ts';
++import type { Match, Outcome } from './match.ts';
++import type { Box, createNames, Tag } from './names.ts';
++import { SHOOTER_RADIUS, TICK, type Round } from './round.ts';
++import { robot } from './robot.ts';
++import * as sound from './sound.ts';
++
++/**
++ * O que vê quem está assistindo: sem mão e sem controles, só as bolinhas. A câmera fica sempre do mesmo lado da rua, gira pouco
++ * e enquadra a jogadeira da vez junto com o círculo, então ninguém perde a orientação quando a vez muda.
++ * Aqui quem joga é um robô; na partida de verdade, `plan` vem do aparelho de quem jogou (o mesmo ângulo e força do `log`).
++ */
++type Marble = { mesh: THREE.Object3D };
++type Stage = 'think' | 'arm' | 'fly' | 'rest' | 'result';
++const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (t: number) => t * t * (3 - 2 * t), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
++/**
++ * Inclinação da câmera, quanto ela acompanha o lado de onde se joga, giro fixo e campo de visão vertical (graus). Em pé, o teco corre
++ * de baixo para cima; deitado, atravessa a tela, visto de lado: é onde cada formato tem espaço, então as bolinhas ficam maiores.
++ */
++const LENS = { portrait: { pitch: .66, follow: .8, turn: 0, fov: 50 }, landscape: { pitch: .5, follow: 1, turn: .95, fov: 36 } };
++const ARM = 420, THINK = [1300, 2400];
++
++export function createWatch(o: { camera: THREE.PerspectiveCamera; canvas: HTMLCanvasElement; balls: Marble[]; names: ReturnType<typeof createNames>; match: () => Match; /** parte livre da tela e controles à vista */ free: () => { free: Box; walls: Box[] }; label: (player: number) => string; settled: (r: Outcome, before: number[]) => void; next: (r: Outcome) => void; everyone: boolean; random: () => number }) {
++  let stage: Stage = 'think', since = 0, wait = 0, plan: ReturnType<typeof robot>, round: Round | undefined, last: Outcome, acc = 0, shooter = 0, yaw = 0, fresh = true, frozen = false; const from = new THREE.Vector3(), spin = o.balls.map(() => new THREE.Quaternion());
++  const pos = new THREE.Vector3(), v = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), front = new THREE.Vector3(), want = new THREE.Vector3(), turned = new THREE.Quaternion();
++  function begin(now: number, quick = false) { const m = o.match(); round = undefined; shooter = m.who; plan = robot(m, o.random); stage = 'think'; since = now; wait = quick ? 700 : THINK[0] + o.random() * (THINK[1] - THINK[0]); const f = m.from(plan.angle, plan.up); from.set(f.x, f.y, f.z); }
++  const screen = (x: number, y: number, z: number) => { const c = o.canvas; v.set(x, y, z).project(o.camera); return { x: (v.x + 1) / 2 * c.clientWidth, y: (1 - v.y) / 2 * c.clientHeight, ahead: v.z < 1 }; };
++  function pop(text: string, player: number, id: number) { const p = o.balls[id].mesh.position, s = screen(p.x, p.y, p.z); if (s.ahead) o.names.pop(text, player, s.x, s.y); }
++
++  function update(now: number, dt: number) {
++    const m = o.match();
++    // Não solta antes de a câmera chegar: quem assiste não perde o teco.
++    if (stage === 'think' && now - since > wait && !frozen && (o.camera.position.distanceTo(want) < 14 || now - since > wait + 2500)) { stage = 'arm'; since = now; }
++    else if (stage === 'arm' && now - since > ARM) { o.balls.forEach((b, i) => spin[i].copy(b.mesh.quaternion)); round = m.fire(plan.angle, plan.power, plan.firm, plan.up); sound.flick(plan.power); stage = 'fly'; since = now; acc = 0; }
++    else if (stage === 'fly' && round) {
++      acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; } let loud = 0;
++      for (const h of round.hits.splice(0)) if (h.type === 'glass') loud = Math.max(loud, h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (h.type === 'dirt') sound.dirt(h.speed); else if (h.type === 'goal' && m.ids[h.id] >= m.players) { sound.goal(h.count); pop('+1', shooter, m.ids[h.id]); }
++      if (loud) sound.glass(loud); sound.rolling(round.running ? round.speed(0) : 0); if (!round.running && now - since > 700) { stage = 'rest'; since = now; }
++    } else if (stage === 'rest' && now - since > 350) {
++      const before = m.rest.map((_, p) => m.total(p)); last = m.settle(); round = undefined; stage = 'result'; since = now;
++      if (last.kind !== 'order') before.forEach((b, p) => { const d = m.total(p) - b; if (p !== last.who && d < 0) pop(`−${-d}`, p, p); }); if (last.returned) pop(`−${last.returned}`, last.who, last.who); if (last.stolen) pop(`+${last.stolen}`, last.who, last.who);
++      o.settled(last, before);
++    } else if (stage === 'result' && now - since > (last.kind === 'again' ? 900 : 1700)) o.next(last);
++  }
++  /** Enquadra os pontos (x, z, folga em cm) na parte livre da tela, com a câmera na direção `yaw`: a menor distância em que todos cabem. */
++  function frame(points: [number, number, number][], tall: boolean, free: Box) {
++    const { pitch } = tall ? LENS.portrait : LENS.landscape, w = o.canvas.clientWidth, h = o.canvas.clientHeight, t = Math.tan(o.camera.fov * Math.PI / 360), focal = h / 2 / t;
++    front.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)); right.set(Math.cos(yaw), 0, Math.sin(yaw)); up.crossVectors(right, front);
++    const L = (w / 2 - free.x) / focal, R = (free.x + free.w - w / 2) / focal, T = (h / 2 - free.y) / focal, B = (free.y + free.h - h / 2) / focal; let l = -Infinity, r = -Infinity, top = -Infinity, b = -Infinity;
++    for (const [x, z, pad] of points) { v.set(x, height(x, z), z); const a = v.dot(right), c = v.dot(up), d = v.dot(front); r = Math.max(r, a + pad - R * d); l = Math.max(l, -a + pad - L * d); top = Math.max(top, c + pad - T * d); b = Math.max(b, -c + pad - B * d); }
++    const dx = -(l + r) / (L + R), dy = -(top + b) / (T + B), depth = Math.min(dx, dy); // o lado que aperta manda; no outro, centraliza
++    const x = dx <= dy ? r + R * depth : (r + R * depth - l - L * depth) / 2, y = dy <= dx ? top + T * depth : (top + T * depth - b - B * depth) / 2;
++    want.set(0, 0, 0).addScaledVector(right, x).addScaledVector(up, y).addScaledVector(front, depth); if (want.y < 26) want.addScaledVector(front, (want.y - 26) / Math.sin(pitch));
++  }
++  function place(now: number, dt: number) {
++    const m = o.match(), tall = o.canvas.clientHeight > o.canvas.clientWidth, lens = tall ? LENS.portrait : LENS.landscape, { free, walls } = o.free();
++    o.balls.forEach(b => b.mesh.visible = false);
++    if (round) { const live = round; m.ids.forEach((id, body) => { const { mesh } = o.balls[id], p = live.position(body), q = live.bodies[body].rotation(); mesh.visible = true; mesh.position.set(p.x, p.y, p.z); mesh.quaternion.set(q.x, q.y, q.z, q.w).multiply(spin[id]); mesh.scale.setScalar(live.radii[body]); }); }
++    else {
++      const ground = (id: number, x: number, z: number, r: number) => { const { mesh } = o.balls[id]; mesh.visible = true; mesh.position.set(x, height(x, z) + r, z); mesh.scale.setScalar(r); };
++      for (const b of m.inRing) ground(m.players + b.id, b.x, b.z, b.radius); m.rest.forEach((s, p) => { if (s && !(stage === 'arm' && p === shooter)) ground(p, s.x, s.z, SHOOTER_RADIUS); });
++      // A jogadeira da vez espera no chão e sobe até a altura da mão pouco antes do teco: é o aviso de que vai sair.
++      if (stage === 'think' || stage === 'arm') { const s = m.spot(), y = height(s.x, s.z) + SHOOTER_RADIUS, { mesh } = o.balls[shooter], t = stage === 'arm' ? ease(clamp((now - since) / (ARM - 90))) : 0; mesh.visible = true; mesh.position.set(s.x, y + (from.y - y) * t, s.z); mesh.scale.setScalar(SHOOTER_RADIUS); }
++    }
++    // Câmera
++    if (o.camera.fov !== lens.fov) { o.camera.fov = lens.fov; o.camera.updateProjectionMatrix(); }
++    const me = o.balls[shooter].mesh.position, side = Math.atan2(RING.x - me.x, me.z - RING.z);
++    if (stage === 'think' || fresh) { // de frente ou de trás dá no mesmo enquadramento: fica o que gira menos
++      const all = [side, side + Math.PI].flatMap(v => lens.turn ? [wrap(v + lens.turn), wrap(v - lens.turn)] : [wrap(v) * lens.follow]), front = all.filter(v => Math.abs(v) < 1.5), to = (front.length ? front : all).reduce((a, b) => Math.abs(b - (fresh ? 0 : yaw)) < Math.abs(a - (fresh ? 0 : yaw)) ? b : a);
++      yaw += (to - yaw) * (fresh ? 1 : 1 - Math.exp(-dt * 3.4)); }
++    const r = RING.radius, points: [number, number, number][] = [[me.x, me.z, 7]]; if (round) { const f = round.bodies[0].linvel(); points.push([me.x + clamp(f.x * 3.2, -60, 60), me.z + clamp(f.z * 3.2, -60, 60), 5]); } // olha um terço de segundo à frente
++    for (let i = 0; i < 10; i++) points.push([RING.x + Math.cos(i * .628) * r, RING.z + Math.sin(i * .628) * r, 2]);
++    frame(points, tall, { ...free, y: free.y + 20, h: free.h - 26 }); // folga para o nome de quem está no fundo
++    pos.copy(o.camera.position); if (fresh) pos.copy(want); else pos.lerp(want, 1 - Math.exp(-dt * (stage === 'fly' ? 4.2 : 3.4)));
++    o.camera.position.copy(pos); v.copy(pos).add(front); turned.setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, v, THREE.Object3D.DEFAULT_UP)); if (fresh) o.camera.quaternion.copy(turned); else o.camera.quaternion.slerp(turned, 1 - Math.exp(-dt * 6)); o.camera.updateMatrixWorld(); fresh = false;
++    tag(dt, free, walls);
++  }
++  /** Etiquetas das jogadeiras à vista; serve também para quem está jogando ver o nome dos outros. */
++  function tag(dt: number, free: Box, walls: Box[], hideMe = false) {
++    const m = o.match(), h = o.canvas.clientHeight, focal = h / 2 / Math.tan(o.camera.fov * Math.PI / 360), tags = new Map<number, Tag>(), marbles: { x: number; y: number; r: number }[] = [];
++    o.balls.forEach((b, id) => {
++      const { mesh } = b; if (!mesh.visible) return; const p = mesh.position, s = screen(p.x, p.y, p.z), r = focal * mesh.scale.x / Math.max(1, v.copy(p).sub(o.camera.position).length()); if (!s.ahead || s.x < -20 || s.x > o.canvas.clientWidth + 20 || s.y < -20 || s.y > h + 20) return; const shown = s.x > free.x - 6 && s.x < free.x + free.w + 6 && s.y > free.y - 6 && s.y < free.y + free.h + 14;
++      if (!(hideMe && id === m.who)) marbles.push({ x: s.x, y: s.y, r }); if (hideMe && id === m.who) return;
++      if (!shown) return; if (id < m.players) tags.set(id, { ...s, r, player: id, text: o.label(id), now: !hideMe && id === m.who }); else if (o.everyone) { const q = m.marbles[id - m.players].holder; tags.set(id, { ...s, r, player: q, text: o.label(q), now: false }); }
++    });
++    o.names.place(tags, marbles, free, walls, dt);
++  }
++  return { get shooter() { return shooter; }, begin, update, place, tag, /** próxima imagem já no lugar, sem deslizar */ cut: () => { fresh = true; }, get stage() { return stage; }, freeze: (on: boolean) => { frozen = on; }, get plan() { return plan; }, set plan(p) { plan = p; const f = o.match().from(p.angle, p.up); from.set(f.x, f.y, f.z); } };
++}
