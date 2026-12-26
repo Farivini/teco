@@ -43,7 +43,11 @@ const GLASS = .0105;
 /** Unidades do Rapier por metro, e centímetros por unidade. */
 const M = 10, CM = 10;
 
-export function dice(seed: number) { let s = seed >>> 0; return () => { s = s + 0x6d2b79f5 >>> 0; let t = Math.imul(s ^ s >>> 15, s | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+export function dice(seed: number) {
+  let s = seed >>> 0;
+  const next = () => { s = s + 0x6d2b79f5 >>> 0; let t = Math.imul(s ^ s >>> 15, s | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  return Object.assign(next, { save: () => s, load: (state: number) => { s = state >>> 0; } });
+}
 export function drawSize(random: () => number) { let u = random(); return (SIZES.find(z => (u -= z.chance) < 0) ?? SIZES[1]).radius; }
 /** Sorteio repetível: a mesma semente dá os mesmos tamanhos e posições. */
 export function deal(seed: number, count: number, ring: Ring): Target[] { const random = dice(seed); return scatter(random, Array.from({ length: count }, () => drawSize(random)), ring); }

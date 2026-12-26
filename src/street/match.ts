@@ -28,6 +28,16 @@ export type Marble = { id: number; radius: number; x: number; z: number; place: 
 export const AID = { on: false, left: 3, chance: .7, near: 3, cap: 1, steps: 450 };
 const DEG = Math.PI / 180, round4 = (v: number) => Math.round(v * 1e4) / 1e4, round3 = (v: number) => Math.round(v * 1e3) / 1e3;
 export type Shot = { angle: number; power: number; /** Mão Firme */ firm?: true; /** jogado de pé */ up?: true; /** pegada com efeito */ grip?: Exclude<Effect, 'reto'>; /** desvio (rad) da chance a mais; ver AID */ aid?: number };
+export type Fact = { event: 'timeout' | 'leave' | 'end'; player?: number };
+export type MatchEvent = Shot | Fact;
+export type Snapshot = {
+  seed: number; stake: number; ring: Ring; players: number; kit: ShooterId[]; online: boolean;
+  help: typeof AID; phase: Match['phase']; who: number; marbles: Marble[];
+  rest: Match['rest']; focus: number[]; tired: number[]; turns: number[];
+  log: MatchEvent[]; firm: boolean; late: boolean; behind: number; ids: number[];
+  tries: (number | null)[]; haul: number; random: number; departed: number[]; hitThisTurn: number[];
+  flight?: { before: Snapshot; ticks: number; shot: Shot };
+};
 export type Outcome = {
   kind: 'order' | 'again' | 'pass' | 'inside' | 'end'; who: number;
   taken: number; stolen: number; returned: number;
@@ -43,7 +53,9 @@ export type Outcome = {
 
 export class Match {
   readonly marbles: Marble[] = [];
-  readonly log: Shot[] = [];
+  readonly log: MatchEvent[] = [];
+  readonly departed: number[] = [];
+  private flightStart?: Snapshot;
   /** Onde cada jogadeira parou; null = atrás da linha. */
   readonly rest: ({ x: number; z: number } | null)[];
   /** Barra da Mão Firme de cada um, de 0 a FULL. */
@@ -59,15 +71,15 @@ export class Match {
   round?: Round; ids: number[] = [];
   private tries: number[] = [];
   /** Quantas burquinhas quem joga ganhou desde que recebeu a vez, do círculo ou do rival. */
-  private haul = 0;
-  private random: () => number;
+  private haul = 0; private hitThisTurn: number[] = [];
+  private random: ReturnType<typeof dice>;
   readonly seed: number; readonly stake: number; readonly ring: Ring; readonly players: number; private readonly help: typeof AID;
   /** Jogadeira escolhida por cada um. */
-  readonly kit: ShooterId[]; private readonly shooters: Shooter[];
+  readonly online: boolean; readonly kit: ShooterId[]; private readonly shooters: Shooter[];
 
-  constructor(seed: number, stake: number, ring: Ring, players = 2, help = AID, kit: ShooterId[] = []) {
+  constructor(seed: number, stake: number, ring: Ring, players = 2, help = AID, kit: ShooterId[] = [], online = false) {
     this.shooters = Array.from({ length: players }, (_, p) => shooterOf(kit[p])); this.kit = this.shooters.map(s => s.id);
-    this.seed = seed; this.help = help; this.stake = stake; this.ring = ring; this.players = players; this.random = dice(seed);
+    this.online = online; this.seed = seed; this.help = online ? { ...help, on: false } : help; this.stake = stake; this.ring = ring; this.players = players; this.random = dice(seed);
     this.rest = Array(players).fill(null); this.focus = Array(players).fill(0); this.tired = Array(players).fill(0); this.turns = this.rest.map((_, p) => p);
     // O mesmo sorteio de tamanhos para todos: ninguém começa em vantagem.
     const sizes = Array.from({ length: stake }, () => drawSize(this.random));
@@ -79,10 +91,10 @@ export class Match {
   total(player: number) { return this.marbles.filter(m => m.place === 'bag' && m.holder === player).length; }
   /** Quanto o saquinho deste jogador muda no fim: o que ganhou, menos o que apostou. O que sobrou no círculo volta para quem pôs. */
   gain(player: number) { return this.total(player) + this.inRing.filter(m => Math.floor(m.id / this.stake) === player).length - this.stake; }
-  get winner() { const t = this.rest.map((_, p) => this.total(p)), best = Math.max(...t), top = t.flatMap((v, p) => v === best ? [p] : []); return top.length === 1 ? top[0] : -1; }
+  get winner() { const t = this.rest.map((_, p) => this.departed.includes(p) ? -1 : this.total(p)), best = Math.max(...t), top = t.flatMap((v, p) => v === best && !this.departed.includes(p) ? [p] : []); return top.length === 1 ? top[0] : -1; }
   /** Bolinhas no chão além da jogadeira da vez. */
   others(): Target[] { return [...this.rivals().map(p => { const b = this.shooters[p].body; return { ...this.rest[p]!, radius: b.radius, heavy: density(b), glide: b.glide }; }), ...this.inRing.map(({ x, z, radius }) => ({ x, z, radius }))]; }
-  private rivals() { return this.rest.flatMap((r, p) => r && p !== this.who ? [p] : []); }
+  private rivals() { return this.rest.flatMap((r, p) => r && p !== this.who && !this.departed.includes(p) ? [p] : []); }
   /** Jogadeira de quem está jogando, ou de `p`. */
   shooter(p = this.who) { return this.shooters[p]; }
   spot() { return this.rest[this.who] ?? LINE; }
@@ -118,10 +130,74 @@ export class Match {
   limit(firm = false) { return firm && this.canFirm ? 1 : reach(this.tired[this.who]); }
   /** Refaz um teco do `log` exatamente como foi, sem sortear a ajuda de novo. */
   replay(s: Shot) { return this.fire(s.angle, s.power, s.firm, s.up, s.grip, s.aid ?? 0); }
+  /** Retrato JSON sem WASM: no meio do teco refaz a trajetória a partir do estado anterior. */
+  save(): Snapshot {
+    const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+    const out: Snapshot = { seed: this.seed, stake: this.stake, ring: this.ring, players: this.players, kit: this.kit,
+      online: this.online, help: this.help, phase: this.phase, who: this.who, marbles: this.marbles, rest: this.rest,
+      focus: this.focus, tired: this.tired, turns: this.turns, log: this.log, firm: this.firm, late: this.late,
+      behind: this.behind, ids: this.ids, tries: this.tries.map(v => Number.isFinite(v) ? v : null), haul: this.haul,
+      random: this.random.save(), departed: this.departed, hitThisTurn: this.hitThisTurn };
+    if (this.round && this.flightStart) out.flight = { before: this.flightStart, ticks: this.round.ticks, shot: this.log.at(-1) as Shot };
+    return clone(out);
+  }
+  static load(s: Snapshot): Match {
+    if (s.flight) {
+      const m = Match.load(s.flight.before); const r = m.replay(s.flight.shot);
+      for (let i = 0; i < s.flight.ticks && r.running; i++) r.step();
+      return m;
+    }
+    const m = new Match(s.seed, s.stake, s.ring, s.players, s.help, s.kit, s.online);
+    const copy = <T>(dest: T[], values: T[]) => dest.splice(0, dest.length, ...structuredClone(values));
+    copy(m.marbles, s.marbles); copy(m.rest, s.rest); copy(m.focus, s.focus); copy(m.tired, s.tired);
+    copy(m.log, s.log); copy(m.departed, s.departed); m.turns = [...s.turns]; m.ids = [...s.ids];
+    m.phase = s.phase; m.who = s.who; m.firm = s.firm; m.late = s.late; m.behind = s.behind;
+    m.tries = s.tries.map(v => v === null ? Infinity : v); m.haul = s.haul; m.hitThisTurn = [...s.hitThisTurn]; m.random.load(s.random);
+    return m;
+  }
+  summary(): string {
+    // Hash curto apenas para detectar desvio, não serve para autenticar.
+    let hash = 2166136261;
+    const s = JSON.stringify(this.save());
+    for (let i = 0; i < s.length; i++) hash = Math.imul(hash ^ s.charCodeAt(i), 16777619);
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  }
+  apply(event: MatchEvent) {
+    if (!('event' in event)) return this.replay(event);
+    if (event.event === 'timeout') this.timeout();
+    else if (event.event === 'leave') this.leave(event.player!);
+    else this.close();
+  }
+  private orderNext() {
+    const next = this.turns.find(p => p > this.who && !this.departed.includes(p));
+    if (next !== undefined) { this.who = next; return undefined; }
+    this.turns = this.turns.filter(p => !this.departed.includes(p)).sort((a, b) => this.tries[a] === this.tries[b] ? a - b : this.tries[a] - this.tries[b]);
+    this.who = this.turns[0]; this.phase = this.turns.length > 1 ? 'play' : 'end'; return this.who;
+  }
+  private passTurn() {
+    const index = this.turns.indexOf(this.who);
+    if (this.turns.length) this.who = this.turns[(index + 1) % this.turns.length];
+    this.haul = 0; this.hitThisTurn = [];
+  }
+  timeout() {
+    if (this.round || this.phase === 'end') return;
+    this.log.push({ event: 'timeout', player: this.who });
+    if (this.phase === 'order') { this.tries[this.who] = Infinity; this.rest[this.who] = null; this.orderNext(); }
+    else this.passTurn();
+  }
+  leave(player: number) {
+    if (this.round || this.phase === 'end' || !Number.isInteger(player) || player < 0 || player >= this.players || this.departed.includes(player)) return;
+    this.log.push({ event: 'leave', player }); this.departed.push(player); this.rest[player] = null; this.focus[player] = 0;
+    const back = this.spoils(player); back.forEach(m => { m.place = 'ring'; m.won = false; }); if (back.length) this.spread(back);
+    if (this.turns.length <= 2) { this.turns = this.turns.filter(p => p !== player); this.phase = 'end'; if (this.turns.length) this.who = this.turns[0]; return; }
+    if (this.phase === 'order') { this.tries[player] = Infinity; if (player === this.who) this.orderNext(); this.turns = this.turns.filter(p => p !== player); }
+    else { if (player === this.who) this.passTurn(); this.turns = this.turns.filter(p => p !== player); }
+  }
   private launch(angle: number, power: number, firm: boolean, standing: boolean, effect: Effect) {
     const body = this.shooter().body, from = this.from(angle, standing), r = new Round(from, body.radius, this.others(), this.ring, { ...TUNING, ...(firm && FIRM), heavy: density(body) * (firm ? FIRM.heavy : TUNING.heavy), glide: body.glide, effect: body.effect }); r.fire(from, angle, power, standing, effect); return r;
   }
   fire(angle: number, power: number, firm = false, standing = false, effect: Effect = 'reto', aid = this.aid(angle, power, firm, standing, effect)) {
+    this.flightStart = this.save();
     firm &&= this.canFirm; this.firm = firm; power = Math.min(power, this.limit(firm)); if (firm) this.focus[this.who] = 0;
     // Arredondado para que o mesmo teco possa ser refeito a partir de um texto curto.
     const shot: Shot = { angle: round4(angle), power: round3(power), ...(firm && { firm }), ...(standing && { up: true }), ...(effect !== 'reto' && { grip: effect }), ...(aid && { aid }) }, rivals = this.rivals(), marbles = this.inRing;
@@ -131,31 +207,29 @@ export class Match {
     this.ids = [this.who, ...rivals, ...marbles.map(m => this.players + m.id)]; return this.round;
   }
   /** Acabou o tempo: a partida termina como está. O que ficou no círculo não conta no placar; ver `gain`. O relógio é de quem chama. */
-  close() { this.phase = 'end'; }
+  close() { if (this.phase !== 'end') this.log.push({ event: 'end' }); this.phase = 'end'; }
   /** As burquinhas que este jogador ganhou na partida e ainda tem: é o que perde se acertarem a jogadeira dele. */
   private spoils(p: number) { return this.marbles.filter(m => m.place === 'bag' && m.won && m.holder === p); }
   settle(): Outcome {
     const round = this.round!, who = this.who, p = round.position(0), gap = hypot(p.x - this.ring.x, p.z - this.ring.z), inside = gap <= this.ring.radius, taken: Marble[] = [];
-    let kind: Outcome['kind'], stolen = 0, touched = false, first: number | undefined; const fallen: number[] = [];
-    this.round = undefined;
+    let kind: Outcome['kind'], stolen = 0, touched = false, first: number | undefined; const fallen: number[] = [], hitRivals: number[] = [];
+    this.round = undefined; this.flightStart = undefined;
     if (this.phase === 'order') {
       // Só decide a ordem: quem para mais perto do círculo começa. Ainda não se tira nem se mata, então tudo em que a jogadeira
       // bateu volta ao lugar. Cada um fica onde parou; quem parou dentro volta para a linha e joga por último.
-      round.free(); this.rest[who] = inside ? null : this.clear(p.x, p.z); this.tries.push(inside ? Infinity : gap);
-      if (this.tries.length < this.players) this.who++;
-      else { this.turns = [...this.turns].sort((a, b) => this.tries[a] === this.tries[b] ? a - b : this.tries[a] - this.tries[b]); first = this.who = this.turns[0]; this.phase = 'play'; }
+      round.free(); this.rest[who] = inside ? null : this.clear(p.x, p.z); this.tries[who] = inside ? Infinity : gap; first = this.orderNext();
       return { kind: 'order', who, taken: 0, stolen, returned: 0, bare: false, sunk: false, sent: 0, ready: false, broke: false, next: this.who, gap: gap - this.ring.radius, first };
     }
     this.ids.forEach((id, body) => {
       if (!body) return; const at = round.position(body);
       if (id < this.players) { // jogadeira rival, talvez empurrada
         if (hypot(at.x - this.ring.x, at.z - this.ring.z) <= this.ring.radius) fallen.push(id); else this.rest[id] = { x: at.x, z: at.z };
-        if (!round.touched.has(body)) return; touched = true;
+        if (!round.touched.has(body)) return; touched = true; hitRivals.push(id);
         for (const m of this.spoils(id)) { m.holder = who; stolen++; }
       } else { const m = this.marbles[id - this.players]; if (round.out[body]) taken.push(m); else { m.x = at.x; m.z = at.z; } }
     });
     for (const m of taken) { m.place = 'bag'; m.holder = who; m.won = true; }
-    this.haul += taken.length + stolen;
+    this.haul += taken.length + stolen; this.hitThisTurn = [...new Set([...this.hitThisTurn, ...hitRivals])];
     round.free();
     if (inside) fallen.push(who); else this.rest[who] = { x: p.x, z: p.z };
     // Jogadeira dentro do círculo, por conta própria ou empurrada: devolve o que ainda tem de ganho e volta para a linha.
@@ -167,12 +241,12 @@ export class Match {
     // Quem tira duas ou mais na mesma vez esvazia a do rival.
     const had = this.focus[who]; let broke = false;
     if (inside) this.focus[who] = 0; else if (kind === 'pass') this.focus[who] = Math.max(0, had - 1); else if (!this.firm) this.focus[who] = Math.min(FULL, had + 1);
-    if (!inside && this.haul >= 2) this.focus.forEach((v, p) => { if (p !== who && v) { this.focus[p] = 0; broke = true; } });
+    if (!inside && this.haul >= 2) this.focus.forEach((v, p) => { if (p !== who && v && (!this.online || this.hitThisTurn.includes(p))) { this.focus[p] = 0; broke = true; } });
     const ready = this.focus[who] === FULL && had < FULL;
     this.late ||= this.inRing.length <= this.help.left;
     if (this.late && this.behind < 0) { const t = this.rest.map((_, p) => this.total(p)), least = Math.min(...t); if (t.some(v => v > least)) this.behind = t.indexOf(least); }
     if (!this.inRing.length) { this.phase = 'end'; kind = 'end'; }
-    else if (kind !== 'again') { this.who = this.turns[(this.turns.indexOf(who) + 1) % this.players]; this.haul = 0; }
+    else if (kind !== 'again') { this.passTurn(); }
     return { kind, who, taken: taken.length, stolen, returned, bare: touched && !stolen, sunk: fallen.some(p => p !== who), sent, ready, broke, next: this.who };
   }
   /** Lugar livre à mesma distância do círculo: no tira-início as jogadeiras batidas voltam, e a de agora pode ter parado em cima de uma. */
