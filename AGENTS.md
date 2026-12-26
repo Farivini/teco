@@ -368,7 +368,7 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - Supremas Boitatá, Boca da Noite e Trovoada: liberam com 3, 7 e 15 vitórias do nick no aparelho (aprovado por Vinicius). São só mais bonitas: na física são iguais à Tradicional, e o teste confere. Amistoso não conta vitória.
 - Fraco: nick comprido corta no placar; em 568x320 as regras rolam.
 
-**Saquinho, força e ordem** (pedido por Vinicius em 25/12; na branch, ainda não testado por ele no celular):
+**Saquinho, força e ordem** (pedido por Vinicius em 25/12; testado por ele no celular e levado à `main` em 26/12):
 - **Quem começa:** cada um joga da linha e fica onde parou. Ninguém tira nem mata nessa rodada; o que foi batido volta ao lugar. Joga primeiro quem parou mais perto da borda do círculo, e a vez segue essa ordem (`Match.turns`). Parou dentro: volta para a linha e joga por último. Vale para qualquer número de jogadores; testado com 5.
 - **Força:** máximo de 8 m/s (era 9,5), com a curva da barra mais cheia no começo. **Precisão:** o tremor começa em 40% (era 75%) e cresce até ±8° com tudo (era ±2°). **Cansaço** (`TIRE` em `nerve.ts`): teco acima de 50% cansa a mão, que perde até 60% do alcance; teco fraco descansa. A mão cansada treme pelo esforço, não pela força que sai. A barra fecha no ponto que a mão alcança. A Mão Firme não sente nem causa cansaço; o peso dela baixou de 3 para 2,4 para não ficar forte demais perto do teco comum.
 - Medido com robôs (erro de 1,5°, 20 partidas cada): quem joga a 55% ganha de quem joga sempre no máximo por 14 a 5; quem joga a 50% ganha de quem joga sempre a 75% por 13 a 6. Da linha, 100 primeiros tecos: 50% de força tira em 53, 70% em 49, 100% em 28.
