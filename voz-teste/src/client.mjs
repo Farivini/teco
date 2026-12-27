@@ -1,5 +1,6 @@
 import RealtimeKit from "@cloudflare/realtimekit";
 import * as effects from "./game-sound.ts";
+import {RemoteAudio} from "./remote-audio.mjs";
 const $=id=>document.getElementById(id);
 const status=t=>$("status").textContent=t;
 const fmt=(n,unit="")=>Number.isFinite(n)?n.toFixed(1)+unit:"indisponível";
@@ -15,9 +16,10 @@ function safeSdkState(v){
 }
 function rememberError(e){
  const code=sdkCode(e);if(code)lastSdkCode=code;
- if(phase!=="idle"&&phase!=="joined")lastFailure=phase+(code?" (SDK "+code+")":"");
+ if(phase!=="idle")lastFailure=phase+(code?" (SDK "+code+")":" ("+safeSdkState(e?.name||"erro")+")");
 }
-let muted=new Set(), tracks=new Map(), lastStatsAt=0, networkStatus="sem conexão", reconnects=0, audioRecovery=0, latestMic="muted";
+const remoteAudio=new RemoteAudio();
+let muted=new Set(), lastStatsAt=0, networkStatus="sem conexão", reconnects=0, audioRecovery=0, latestMic="muted";
 function device(){
  const u=navigator.userAgent;
  const os=/iPhone|iPad|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)?"iOS/iPadOS":/Android/.test(u)?"Android":/Windows/.test(u)?"Windows":/Macintosh/.test(u)?"macOS":"Outro";
@@ -25,7 +27,7 @@ function device(){
  return os+" · "+(m?(m[1]==="Version"?"Safari":m[1])+" "+m[2]:"Navegador interno/outro");
 }
 function report(){
- return ["TECO VOZ • piloto 2",device(),"Modo: "+mode,"Etapa: "+phase,"Última falha: "+lastFailure,"Código SDK: "+lastSdkCode,"Sinalização: "+lastSocket,"Mídia WebRTC: "+lastMedia,"Última saída: "+lastRoomLeft,"WebAudio (jogo): "+effects.audioState(),"WebAudio (tom): "+(toneContext?.state??"não iniciado"),"Microfone: "+latestMic,"Conexão: "+networkStatus,"Internet: "+(navigator.onLine?"online":"offline"),"Reconexões: "+reconnects,"Retomadas de áudio: "+audioRecovery,"Qualidade áudio: "+fmt(stats.score,"/10"),"Perda: "+fmt(stats.loss,"%"),"Jitter: "+fmt(stats.jitter," ms"),"RTT (ida e volta): "+fmt(stats.rtt," ms"),"Participantes: "+(meeting?meeting.participants.joined.size+1:0),"Microfone disponível: "+(mediaOK()?"sim":"não")].join("\n");
+ return ["TECO VOZ • piloto 3",device(),"Modo: "+mode,"Etapa: "+phase,"Última falha: "+lastFailure,"Código SDK: "+lastSdkCode,"Sinalização: "+lastSocket,"Mídia WebRTC: "+lastMedia,"Última saída: "+lastRoomLeft,"WebAudio (jogo): "+effects.audioState(),"WebAudio (tom): "+(toneContext?.state??"não iniciado"),"Microfone: "+latestMic,"Conexão: "+networkStatus,"Internet: "+(navigator.onLine?"online":"offline"),"Reconexões: "+reconnects,"Retomadas de áudio: "+audioRecovery,"Qualidade áudio: "+fmt(stats.score,"/10"),"Perda: "+fmt(stats.loss,"%"),"Jitter: "+fmt(stats.jitter," ms"),"RTT (ida e volta): "+fmt(stats.rtt," ms"),"Participantes: "+(meeting?.self?.roomJoined?(meeting.participants?.joined?.size??0)+1:0),"Faixas remotas: "+remoteAudio.count,"Faixas reproduzindo: "+remoteAudio.playing,"Reprodução bloqueada: "+(remoteAudio.blocked?"sim":"não"),"Microfone disponível: "+(mediaOK()?"sim":"não")].join("\n");
 }
 function showUnsupported(){
  status("Abra no Safari ou no Chrome.");$("copylink").hidden=false;
@@ -33,7 +35,8 @@ function showUnsupported(){
 function resumeAudio(){
  effects.wake(); // wake() also tries interrupted, not just suspended
  if(toneContext&&toneContext.state!=="running"){audioRecovery++;void toneContext.resume().catch(()=>{});}
- if(meeting?.self.roomJoined)void meeting.audio.play().catch(()=>{status("Toque na tela para liberar o áudio.");});
+ // SDK audioPlayback is optional; standard HTMLAudioElement playback cannot terminate a call.
+ try{if(meeting?.self?.roomJoined)remoteAudio.resume();}catch{}
 }
 async function copy(text){
  try{await navigator.clipboard.writeText(text);status("Copiado.");}catch{
@@ -60,7 +63,8 @@ async function readRtt(){
   stats.rtt=found;
  }catch{}
 }
-function render(){
+function render(){try{renderUI();}catch(e){rememberError(e);}}
+function renderUI(){
  $("diag").textContent=report();if(!meeting)return;
  const peers=[...meeting.participants.joined.values()];
  $("count").textContent=(peers.length+1)+" / 5";
@@ -81,18 +85,20 @@ function render(){
    const talking=p.audioEnabled&&speaker===id&&Date.now()-speakerAt<1500;
    row.classList.toggle("speaking",talking);row.firstChild.textContent=(self?"Você":p.name)+(talking?" · falando":p.audioEnabled?" · mic ligado":" · mic desligado");
    if(!self){
-      let track=p.audioTrack; if(track){track.enabled=!muted.has(id);tracks.set(id,track);}
+      // Local mute only affects the native playback element.
       let button=row.lastChild;button.textContent=muted.has(id)?"Ouvir":"Silenciar";button.setAttribute("aria-pressed",String(muted.has(id)));
    }
  }
- for(const row of Array.from($("people").children))if(!wanted.has(row.dataset.peer)){row.remove();tracks.delete(row.dataset.peer);}
+ for(const row of Array.from($("people").children))if(!wanted.has(row.dataset.peer)){row.remove();}
+ remoteAudio.sync(peers,muted);
+ $("unlockAudio").hidden=!remoteAudio.blocked;
  if(Date.now()-lastStatsAt>15000){stats.loss=undefined;stats.jitter=undefined;stats.score=undefined;}
 }
 async function leave(reason="Você saiu da voz."){
  if(leaving)return;leaving=true;const current=meeting, token=authToken;meeting=null;authToken="";deadline=0;
  try{if(current){if(current.self.audioEnabled)await current.self.disableAudio().catch(()=>{});await Promise.race([current.leave(),new Promise(resolve=>setTimeout(resolve,3000))]);}}catch{}
  if(token)try{await api("/api/leave",{authToken:token});}catch{}
- $("call").hidden=true;$("join").hidden=false;$("people").replaceChildren();muted.clear();tracks.clear();stats={};latestMic="muted";networkStatus="sem conexão";
+ $("call").hidden=true;$("join").hidden=false;$("people").replaceChildren();muted.clear();remoteAudio.clear();$("unlockAudio").hidden=true;stats={};latestMic="muted";networkStatus="sem conexão";
  $("enter").disabled=false;status(reason);leaving=false;render();
 }
 $("join").addEventListener("submit",async e=>{
@@ -114,10 +120,10 @@ $("join").addEventListener("submit",async e=>{
    m.meta.on("socketConnectionUpdate",s=>{lastSocket=safeSdkState(s.state);networkStatus=lastSocket;status(s.state==="reconnecting"?"Reconectando…":"Voz: "+lastSocket);render();});
    m.meta.on("mediaConnectionUpdate",({transport,state})=>{lastMedia=safeSdkState(transport)+": "+safeSdkState(state);networkStatus="mídia "+safeSdkState(state);render();});
    phase="join-media";status("Conectando o canal de voz…");render();await m.join();if(meeting!==m)return;phase="joined";
-   if(m.self.audioEnabled)await m.self.disableAudio();
+   if(m.self.audioEnabled)try{await m.self.disableAudio();}catch(e){rememberError(e);status("Confira se o microfone está desligado.");}
    $("join").hidden=true;$("call").hidden=false;networkStatus="conectado";status("Você entrou ouvindo. Ligue o microfone quando quiser.");render();resumeAudio();
  }catch(e){
-   rememberError(e);phase="failed";
+   rememberError(e);if(meeting?.self?.roomJoined){phase="joined";$("join").hidden=true;$("call").hidden=false;networkStatus="conectado";status("Conectado. Se não ouvir, toque para liberar o áudio.");render();return;}phase="failed";
    const known=e instanceof Error&&/PIN incorreto|Sala cheia|Muitas tentativas|Limite total|Piloto ainda|apelido|Não foi possível|Pedido inválido/.test(e.message)?e.message:null;
    const safe=known??(lastSdkCode==="0014"?"Falha de mídia (0014). Tente o outro modo de conexão e copie o relatório.":lastSdkCode!=="nenhum"?"Falha do SDK ("+lastSdkCode+"). Copie o relatório.":"Falha em "+lastFailure+". Copie o relatório.");
    await leave(safe);
@@ -126,6 +132,7 @@ $("join").addEventListener("submit",async e=>{
 });
 $("mic").onclick=async()=>{if(!meeting)return;const m=meeting;$("mic").disabled=true;try{resumeAudio();if(m.self.audioEnabled)await m.self.disableAudio();else await m.self.enableAudio();if(!m.self.audioEnabled&&m.self.audioTrack?.readyState!=="live"){status("Microfone desligado.");}render();}catch{showUnsupported();}finally{$("mic").disabled=false;}};
 $("leave").onclick=()=>{phase="left";void leave();};
+$("unlockAudio").onclick=()=>{remoteAudio.resume();render();};
 $("sound").onclick=()=>{resumeAudio();effects.flick(.5);setTimeout(()=>effects.glass(1.8),140);setTimeout(()=>effects.dirt(1.5),350);};
 $("music").onclick=async()=>{resumeAudio();try{if(tone){tone.stop();tone=null;$("music").setAttribute("aria-pressed","false");return;}toneContext??=new AudioContext();await toneContext.resume();tone=toneContext.createOscillator();const g=toneContext.createGain();tone.type="sine";tone.frequency.value=220;g.gain.value=.025;tone.connect(g).connect(toneContext.destination);tone.start();$("music").setAttribute("aria-pressed","true");}catch{status("Áudio do navegador indisponível.");}};
 $("copy").onclick=()=>copy(report());$("copylink").onclick=()=>copy(location.origin+"/");

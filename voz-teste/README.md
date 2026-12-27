@@ -31,3 +31,6 @@ RealtimeKit 2.2.0 fixado, lockfile versionado. npm audit: dois registros moderad
 
 ## Piloto 2: falha de mídia
 O código 0014 indica que o SDK não estabeleceu WebRTC; não significa PIN incorreto. A tela permite comparar **Via relay (TURN)** (padrão deste piloto após falhas repetidas) e **Automática**. A opção relay é o override documentado `forceRelay`, não contrata serviço TURN separado. Copie o relatório após uma falha: código do SDK, modo, etapa e últimos estados de sinalização/mídia permanecem acessíveis. Em caso de falha em ambas as opções, verifique o [pré-teste oficial](https://test.realtime.cloudflare.com/) e tente outra rede. [Documentação dos overrides](https://developers.cloudflare.com/realtime/realtimekit/humans/core/overrides/).
+
+## Piloto 3: reprodução após a conexão
+A rota TURN chegou a conectar no Android, mas o código anterior chamava o gerenciador opcional de playback do SDK sem habilitá-lo. Agora as faixas remotas são reproduzidas por elementos de áudio nativos, com mute local e tratamento de autoplay sem encerrar a sala. Dois testes unitários novos e regressão Chromium com SDK simulado (audio indefinido) passaram. Teste auditivo real permanece pendente.
