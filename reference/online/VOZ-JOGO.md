@@ -35,7 +35,9 @@ Sexta pessoa recusada; mesma pessoa voltando; saída inventada sem gravação; s
 - A guarda da página (`vite.config.ts`, `guard`) precisará liberar os endereços do RealtimeKit.
 - O SDK só é baixado quando a pessoa toca no microfone.
 
-## Revisão de `ba4202a` (Claude, 27/12)
-Segue o contrato. **Corrigir antes de publicar:** uma única remoção que falha em uma sala faz `Budget.reserve` recusar todas as salas, com o motivo errado (`teto`). A hora inteira já está reservada, então a trava não é necessária enquanto `now < expires`. Travar só depois do vencimento, se a pessoa ainda não saiu, e responder `fora` nesse caso.
+## Revisão (Claude, 27/12)
+**`f012d36` aprovado no código:** corrige o ponto abaixo; 12/12 refeitos aqui e a falha simulada de uma sala não trava mais as outras. RealtimeKit real ainda não testado. No instante em que uma hora vence, outra sala pode receber `fora` até o alarme acertar a conta: o jogo renova antes e tenta de novo.
+
+Histórico, em `ba4202a`: uma única remoção que falha em uma sala faz `Budget.reserve` recusar todas as salas, com o motivo errado (`teto`). A hora inteira já está reservada, então a trava não é necessária enquanto `now < expires`. Travar só depois do vencimento, se a pessoa ainda não saiu, e responder `fora` nesse caso.
 
 **Para a integração:** `entrar` responde `fora` por alguns segundos enquanto a reunião anterior fecha; o jogo tenta de novo com calma. O servidor das salas precisa chamar `sair` quando a pessoa cai ou sai, senão a hora inteira conta no teto.
