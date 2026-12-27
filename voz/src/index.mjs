@@ -8,7 +8,6 @@ export class OrcamentoVoz extends DurableObject {
   constructor(ctx,env){super(ctx,env);this.budget=new Budget(ctx.storage);}
   reserve(id,start,end){return this.budget.reserve(id,start,end);}
   settle(id,at){return this.budget.settle(id,at);}
-  block(id){return this.budget.block(id);}
 }
 export class SalaVoz extends DurableObject {
   constructor(ctx,env){super(ctx,env);this.room=new Room(ctx.storage,new RTK(env),obj(env.ORCAMENTO,"global"));}

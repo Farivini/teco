@@ -7,6 +7,7 @@ import {RTK,TTL} from "../src/rtk.mjs";
 class Storage {
   map=new Map(); alarm=null; writes=0; queue=Promise.resolve();
   async get(k){return structuredClone(this.map.get(k));}
+  async list({prefix=""}={}){return structuredClone(new Map([...this.map].filter(([k])=>k.startsWith(prefix))));}
   async put(k,v){this.writes++;this.map.set(k,structuredClone(v));}
   async delete(k){this.writes++;this.map.delete(k);}
   async deleteAll(){this.writes++;this.map.clear();}
@@ -25,7 +26,7 @@ class Provider {
 }
 const uuid=i=>"00000000-0000-4000-8000-"+String(i).padStart(12,"0");
 function setup(cap=CAP,time=Date.UTC(2026,11,27)){
-  let now=time;const storage=new Storage(),bs=new Storage(),provider=new Provider(),budget=new Budget(bs,cap);
+  let now=time;const storage=new Storage(),bs=new Storage(),provider=new Provider(),budget=new Budget(bs,cap,()=>now);
   const make=(s=storage)=>new Room(s,provider,budget,()=>now);
   return {storage,bs,provider,budget,room:make(),make,advance:ms=>{now+=ms;},at:()=>now};
 }
@@ -58,9 +59,29 @@ test("API fora do ar não libera voz; remoção falha retém lugar e reserva com
   const y=setup();await y.room.entrar({membro:uuid(1),lugar:1});const remove=y.provider.remove.bind(y.provider);
   y.provider.remove=async()=>{throw Error("fora");};await y.room.sair({membro:uuid(1)});
   assert.equal((await y.storage.get("data")).slots.length,1);assert.equal((await y.bs.get("used"))["2026-12"],TTL);
-  assert.equal(await y.budget.reserve("blocked",y.at(),y.at()+TTL),false);
+  assert.ok((await y.make(new Storage()).entrar({membro:uuid(2),lugar:1})).ok);
   y.provider.remove=remove;y.advance(30001);await y.room.alarm();assert.equal(y.provider.closed.length,1);
-  assert.equal(await y.budget.reserve("unblocked",y.at(),y.at()+TTL),true);
+  assert.ok((await y.make(new Storage()).entrar({membro:uuid(3),lugar:1})).ok);
+});
+test("falha de remoção na sala A só bloqueia B após vencer reserva; reconciliação libera",async()=>{
+  const x=setup(),b=x.make(new Storage()),aMember={membro:uuid(1),lugar:1},bMember={membro:uuid(2),lugar:1};
+  const a=await x.room.entrar(aMember);assert.ok(a.ok);
+  const aMeeting=[...x.provider.meetings.keys()][0],remove=x.provider.remove.bind(x.provider);
+  let fail=true;
+  x.provider.remove=async(meeting,id)=>{if(fail&&meeting===aMeeting)throw Error("fora");return remove(meeting,id);};
+  await x.room.sair(aMember);
+  assert.equal((await x.bs.get("used"))["2026-12"],TTL);
+  x.advance(TTL-1);
+  assert.ok((await b.entrar(bMember)).ok,"B deve entrar enquanto a reserva de A ainda vigora");
+  await b.sair(bMember);
+  x.advance(1);
+  assert.deepEqual(await b.entrar(bMember),{ok:false,motivo:"fora"});
+  await x.room.alarm();
+  assert.deepEqual(await b.entrar(bMember),{ok:false,motivo:"fora"});
+  assert.equal(x.provider.meetings.get(aMeeting).participants.size,1);
+  fail=false;x.advance(30001);await x.room.alarm();
+  assert.equal(x.provider.meetings.get(aMeeting).participants.size,0);
+  assert.ok((await b.entrar(bMember)).ok,"B deve voltar a entrar após remoção confirmada");
 });
 test("chamada lenta de um membro não prende outro, timeout RTK",async()=>{
   const x=setup();let release,started;const ready=new Promise(r=>started=r);
@@ -91,14 +112,15 @@ test("teto global e virada UTC: reserva fracionada e estorno só depois de sair"
   await other.sair({membro:uuid(2)});
   x.advance(TTL);await x.room.alarm();
   x.advance(TTL);
-  assert.equal(await x.budget.reserve("next",x.at(),x.at()+TTL/2),true);
-  assert.equal(await x.budget.reserve("overflow",x.at(),x.at()+1),false);
+  assert.equal(await x.budget.reserve("next",x.at(),x.at()+TTL/2),"ok");
+  assert.equal(await x.budget.reserve("overflow",x.at(),x.at()+1),"teto");
   assert.deepEqual(meses(Date.UTC(2026,11,31,23,59),Date.UTC(2027,0,1,0,1)),{"2026-12":60000,"2027-01":60000});
 });
 test("teto real de 9000 minutos, simultaneidade do orçamento",async()=>{
   const x=setup();const now=x.at();
   const reservations=await Promise.all(Array.from({length:151},(_,i)=>x.budget.reserve("r"+i,now,now+TTL)));
-  assert.equal(reservations.filter(Boolean).length,150);
+  assert.equal(reservations.filter(r=>r==="ok").length,150);
+  assert.equal(reservations.filter(r=>r==="teto").length,1);
   assert.equal((await x.bs.get("used"))["2026-12"],CAP);
 });
 test("logs não recebem segredo, token, membro, nick ou código",async()=>{

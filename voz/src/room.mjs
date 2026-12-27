@@ -50,8 +50,7 @@ export class Room {
       this.data.slots=this.data.slots.filter(s=>s!==slot);
       await this.persist();anota("voz_saida");return true;
     }catch{
-      // Sem certeza de desconexão, trava novas autorizações até reconciliação.
-      try{await this.budget.block(slot.reservation);}catch{anota("voz_falha_orcamento");}
+      // A reserva permanece; vencida sem acerto, impede novas autorizações.
       anota("voz_falha_remocao");return false;
     }
   }
@@ -88,8 +87,11 @@ export class Room {
     this.data.slots.push(slot);
     try{
       await this.persist();
-      if(!await this.budget.reserve(slot.reservation,start,slot.expires)){
-        this.data.slots=this.data.slots.filter(s=>s!==slot);await this.persist();await this.closeEmpty();anota("voz_teto");return TETO;
+      const reserved=await this.budget.reserve(slot.reservation,start,slot.expires);
+      if(reserved!=="ok"){
+        this.data.slots=this.data.slots.filter(s=>s!==slot);await this.persist();await this.closeEmpty();
+        if(reserved==="teto"){anota("voz_teto");return TETO;}
+        anota("voz_fora");return FORA;
       }
       if(slot.cancelled||this.ending)throw Error("cancelled");
       const meeting=await this.ensureMeeting();
