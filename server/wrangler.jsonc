@@ -4,7 +4,7 @@
   "compatibility_date": "2026-12-23",
   "workers_dev": true,
   "vars": {
-    "ORIGENS": "https://teco-bice.vercel.app,https://teco-git-*-farivinis-projects.vercel.app,http://localhost,http://127.0.0.1"
+    "ORIGENS": "https://teco-bice.vercel.app,https://teco-git-*-farivinis-projects.vercel.app,http://localhost,http://127.0.0.1,https://teco.fariv.com.br"
   },
   "durable_objects": {
     "bindings": [
