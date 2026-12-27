@@ -416,9 +416,13 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - Regressão após o online: geometria/física/regras 104/104; Playwright geral com 3 workers 22/22 (o 1 opt-in online foi executado separadamente e passou). Sem teste em celular físico, Safari/iPhone ou partida natural inteira pela internet (esta última foi testada localmente no handoff anterior).
 - Próximo passo: fast-forward da main sem force somente após todos os testes acima, confirmar deploy Vercel e o fluxo público em dois contextos isolados no endereço https://teco-bice.vercel.app/rua.html. Reverter se houver falha do site publicado.
 
-### 2026-12-27 — Claude — domínio, voz e trilha (só pesquisa; o jogo não mudou)
+### 2026-12-27 — Claude — domínio, voz (só plano) e trilha (no jogo)
 - **Endereço oficial:** https://teco.fariv.com.br/rua.html. O da Vercel continua valendo. A linha de `ORIGENS` do commit `19e4acd` já está nesta branch: não publicar o servidor sem ela.
 - **Quem joga:** cinco adultos, com Poco, Samsung e iPhone.
 - **Voz:** RealtimeKit da Cloudflare, só áudio, opcional, microfone desligado ao entrar, sem gravação. Primeiro uma página de teste separada: `reference/online/VOZ.md`. Voz nunca pode travar a partida.
-- **Trilha "Roda atrás do muro":** Vinicius gostou dos 10 minutos e pediu que pareça longe, tocando num bar. Tudo por código, semente própria, nunca o sorteio da partida. Aguarda ele escolher a distância. Protótipo e estudo em `reference/trilha/`, fora do jogo: `render.mjs` compõe, `bar.py` leva a roda para o bar (rodar dentro de `prototipo/`, com as pastas `../amostras` e `../medidas`).
+- **Trilha "Roda atrás do muro":** aprovada na versão mais longe, com o murmúrio do bar, "mas audível", e autorizada por Vinicius a entrar direto no jogo oficial.
+  - `src/street/roda/`: `roda.ts` compõe, `sintese.ts` faz cordas e percussão, `bar.ts` faz o salão, a rua, o vento, a conversa sem palavra e os copos, `banda.ts` junta e `worker.ts` entrega blocos de 2,5 s. `src/street/music.ts` enfileira. Nenhum arquivo de áudio.
+  - A semente é própria e muda a cada visita; nunca usa o sorteio da partida nem entra em `__TECO_VERSION__`.
+  - Começa no primeiro toque, recua no teco e volta em uns 5 s, para em segundo plano. Botão próprio, guardado em `teco.musica`; o botão de som cala tudo.
+  - Protótipo, medidas e estudo em `reference/trilha/`. Falta ouvir e medir bateria em celular real, inclusive iPhone.
 - **Direitos da trilha:** composição por regras próprias, sem obra de referência. A lei brasileira não é clara sobre música feita com ajuda de IA: não prometer direitos garantidos.

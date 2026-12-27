@@ -243,3 +243,15 @@ test('rua: nick estranho vira texto comum, cortado, e cabe no placar', async ({ 
   await page.locator('#reset').tap({ force: true }); await page.locator('[data-stake="3"]').tap(); await nick.fill('👨‍👩‍👧'.repeat(20)); await expect(nick).toHaveValue('👨‍👩‍👧'.repeat(12)); await go.tap(); await nick.fill('  \u202e\u200b '); await go.tap(); await expect(page.locator('#points .who')).toHaveText(['👨‍👩‍👧'.repeat(12), 'Jogador 2']); await fits();
   await page.locator('#reset').tap({ force: true }); await page.locator('[data-stake="3"]').tap(); await nick.fill('Vini'); await go.tap(); await nick.fill('vini'); await go.tap(); await expect(page.locator('#points .who')).toHaveText(['Vini', 'vini 2']); expect(errors).toEqual([]); await page.close();
 });
+test('rua: a roda do bar começa no primeiro toque, recua no teco e tem botão próprio, que fica guardado', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), button = page.locator('#music');
+  const music = () => page.evaluate(() => (window as unknown as { teco: { music(): { blocks: number; ahead: number; dip: number; level: number; failed: boolean; context?: string } } }).teco.music());
+  await page.evaluate(() => (window as unknown as { teco: { turn(): void } }).teco.turn()); expect((await music()).blocks).toBe(0); await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#high').tap(); await expect.poll(async () => (await music()).blocks, { timeout: 30_000 }).toBeGreaterThan(1); expect(await music()).toMatchObject({ failed: false, context: 'running' });
+  await flick(page, .5); expect((await music()).dip).toBeLessThan(.45); await expect.poll(async () => (await music()).dip, { timeout: 30_000 }).toBeGreaterThan(.9);
+  const background = (hidden: boolean) => page.evaluate(h => { Object.defineProperty(document, 'hidden', { configurable: true, value: h }); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); }, hidden);
+  await background(true); await expect.poll(async () => (await music()).level).toBeLessThan(.01); await background(false); await expect.poll(async () => (await music()).level).toBeGreaterThan(.9);
+  await button.tap(); await expect(button).toHaveAttribute('aria-pressed', 'false'); await expect.poll(async () => (await music()).level).toBeLessThan(.01); await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'true');
+  await page.reload(); await expect(page.locator('#loading')).toHaveAttribute('data-result', 'ok', { timeout: 45_000 }); await expect(button).toHaveAttribute('aria-pressed', 'false'); expect(errors).toEqual([]); await page.close();
+});

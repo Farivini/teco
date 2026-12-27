@@ -20,6 +20,7 @@ import { createScenery } from './scenery.ts';
 import { GRIP, STAND, prepare, TICK, type Round, EFFECT, type Effect } from './round.ts';
 import { calm, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
+import * as music from './music.ts';
 import { causticMap, Dust, LOOK } from './fx.ts';
 import { on } from './fx-keys.ts';
 import { createSpectatorLabels } from './spectator.ts';
@@ -318,7 +319,9 @@ async function run() {
   $('go').onclick = () => { if (phase !== 'pass' || $<HTMLButtonElement>('go').disabled) return; (document.activeElement as HTMLElement | null)?.blur(); show(null); phase = 'return'; since = performance.now(); hud(); };
   $('resume').onclick = () => { if (!resume) return; phase = resume; resume = null; (document.activeElement as HTMLElement | null)?.blur(); show(phase === 'pass' ? 'pass' : null); shadows = true; hud(); };
   $('again').onclick = () => { if(network) online.send({type:'again'}); else start(asked); }; $('change').onclick = menu;
-  addEventListener('resize', resize); addEventListener('visibilitychange', () => { if (document.hidden) sound.rolling(0); });
+  addEventListener('resize', resize); addEventListener('visibilitychange', () => sound.rest(document.hidden));
+  $('music').setAttribute('aria-pressed', String(music.playing())); $('music').onclick = () => $('music').setAttribute('aria-pressed', String(music.toggle()));
+  for (const kind of ['pointerup', 'keyup'] as const) addEventListener(kind, () => sound.wake(), { capture: true, passive: true }); // o celular só libera o som depois de um toque
   // O celular pode tirar a placa de vídeo de uma aba que ficou no fundo. Ao devolver, só as texturas geradas nela precisam ser refeitas: a partida continua.
   let gone = 0; canvas.addEventListener('webglcontextlost', () => { delete loading.dataset.result; loading.querySelector('span')!.textContent = 'Voltando para a rua…'; gone = window.setTimeout(() => fail('O celular fechou o 3D.'), 6000); });
   canvas.addEventListener('webglcontextrestored', () => { clearTimeout(gone); gone = 0; try { bakeLight(); warm(); picker.tick(performance.now(), true); dirty = shadows = true; loading.dataset.result = 'ok'; } catch { location.reload(); } });
@@ -447,7 +450,7 @@ async function run() {
     }
     requestAnimationFrame(frame);
   }
-  if (query.has('debug')) Object.assign(window, { teco: { scene, renderer, camera, hand, sun, get match() { return match; }, turn: () => { turn(); show(null); resume = null; phase = 'aim'; hud(); } } });
+  if (query.has('debug')) Object.assign(window, { teco: { music: music.state, scene, renderer, camera, hand, sun, get match() { return match; }, turn: () => { turn(); show(null); resume = null; phase = 'aim'; hud(); } } });
   function snapshotSummary(s:Snapshot){let h=2166136261;const raw=JSON.stringify(s);for(let i=0;i<raw.length;i++)h=Math.imul(h^raw.charCodeAt(i),16777619);return(h>>>0).toString(16).padStart(8,'0');}
   function syncSnapshot(s:Snapshot) {
     if(round){round.free();round=undefined;}
