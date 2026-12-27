@@ -1,6 +1,6 @@
 # Publicar o online do Teco (para Codex, no computador do Vinicius)
 
-**Objetivo:** Vinicius e os primos jogando juntos em https://teco-bice.vercel.app/rua.html. O código está pronto e testado em `claude/laughing-tesla-c8n5ug`; falta publicar o servidor, ligar o site a ele e provar que funciona pela internet. Não mude regras, física nem visual.
+**Objetivo:** Vinicius e os primos jogando juntos em https://teco.fariv.com.br/rua.html (o endereço antigo da Vercel saiu em 27/12). O código está pronto e testado em `claude/laughing-tesla-c8n5ug`; falta publicar o servidor, ligar o site a ele e provar que funciona pela internet. Não mude regras, física nem visual.
 
 ## 1. Servidor na Cloudflare
 1. `git fetch origin`; crie `codex/publicar` a partir de `origin/claude/laughing-tesla-c8n5ug`.

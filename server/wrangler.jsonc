@@ -4,7 +4,7 @@
   "compatibility_date": "2026-12-23",
   "workers_dev": true,
   "vars": {
-    "ORIGENS": "https://teco-bice.vercel.app,https://teco-git-*-farivinis-projects.vercel.app,http://localhost,http://127.0.0.1,https://teco.fariv.com.br"
+    "ORIGENS": "https://teco.fariv.com.br"
   },
   "durable_objects": {
     "bindings": [
@@ -13,5 +13,7 @@
     ]
   },
   "migrations":[{"tag":"v1","new_sqlite_classes":["Sala","Portaria"]}],
-  "observability":{"enabled":false}
+  "ratelimits":[{"name":"FREIO","namespace_id":"7401","simple":{"limit":120,"period":60}}],
+  // só os eventos de src/registro.ts; o registro automático de cada pedido fica desligado
+  "observability":{"enabled":true,"logs":{"enabled":true,"invocation_logs":false},"traces":{"enabled":false}}
 }

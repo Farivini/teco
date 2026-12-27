@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { Portaria } from '../src/portaria.ts';
+import { DAILY, Portaria } from '../src/portaria.ts';
 
 // Real SQLite semantics in-process. Wrangler integration exercises the actual DO runtime separately.
 function fixture(dono?: string) {
@@ -86,4 +86,21 @@ test('dono devolve o nick por código; chave errada só tranca quem errou; chave
   assert.match((await f.call('admin',{key:'owner-test-value',action:'list',clientId:'outro'})).error,/dez minutos/);
   assert.equal((await f.call('admin',{key:'owner-test-value',action:'list',clientId:'dono'})).ok,true);
   const short = fixture('curta'); t.after(short.close); assert.equal((await short.call('admin',{key:'curta',action:'list'})).ok,false);
+});
+
+test('teto diário segura nick e sala novos, mas quem já joga continua entrando', async t => {
+  const f = fixture(); t.after(f.close); const id = (n: number) => n.toString(16).padStart(64,'0');
+  for (let i=0;i<DAILY.nicksPerClient;i++) assert.equal((await f.call('claim',{...person('P'+i),clientId:id(1)})).ok,true);
+  assert.match((await f.call('claim',{...person('Mais'),clientId:id(1)})).error,/amanhã/); assert.equal((await f.call('claim',{...person('P0'),clientId:id(1)})).ok,true);
+  for (let i=DAILY.nicksPerClient;i<DAILY.nicks;i++) assert.equal((await f.call('claim',{...person('P'+i),clientId:id(2+Math.floor(i/20))})).ok,true);
+  assert.match((await f.call('claim',{...person('Outro'),clientId:id(999)})).error,/amanhã/); assert.equal((await f.call('claim',person('P7'))).ok,true);
+  for (let i=0;i<DAILY.rooms;i++) assert.equal((await f.call('room-permit',{clientId:id(1000+Math.floor(i/10))})).ok,true);
+  assert.match((await f.call('room-permit',{clientId:id(5000)})).error,/amanhã/);
+  f.db.exec('UPDATE rate_limits SET until = 0'); assert.equal((await f.call('claim',{...person('Outro'),clientId:id(1)})).ok,true); assert.equal((await f.call('room-permit',{clientId:id(5000)})).ok,true);
+});
+test('faxina apaga partidas velhas já acertadas e guarda as recentes', async t => {
+  const f = fixture(); t.after(f.close); for (const n of ['A','B']) await f.call('claim',person(n));
+  for (const matchId of ['VELHA001','NOVA0001']) { await f.call('reserve',{matchId,profiles:[person('A'),person('B')],stake:1}); await f.call('settle',{matchId,gains:[{nick:'A',delta:0,win:false},{nick:'B',delta:0,win:false}]}); }
+  f.db.exec("UPDATE matches SET expires = 0 WHERE id = 'VELHA001'"); const now = Date.now; Date.now = () => now() + 700_000; t.after(() => { Date.now = now; });
+  await f.call('profile',person('A')); assert.deepEqual(f.db.prepare('SELECT id FROM matches').all().map((r: any) => r.id),['NOVA0001']);
 });

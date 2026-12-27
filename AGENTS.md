@@ -426,3 +426,15 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
   - Começa no primeiro toque, recua no teco e volta em uns 5 s, para em segundo plano. Botão próprio, guardado em `teco.musica`; o botão de som cala tudo.
   - Protótipo, medidas e estudo em `reference/trilha/`. Falta ouvir e medir bateria em celular real, inclusive iPhone.
 - **Direitos da trilha:** composição por regras próprias, sem obra de referência. A lei brasileira não é clara sobre música feita com ajuda de IA: não prometer direitos garantidos.
+
+### 2026-12-27 — Claude — segurança antes de abrir (branch `claude/laughing-tesla-c8n5ug`; ainda não publicado)
+- **Contexto:** ninguém de fora jogou ainda. Vinicius quer o jogo grátis, com cosméticos pagos no futuro, "robusto sem canhão para matar pombo". Ele avisa quando puder divulgar.
+- **Servidor:** só aceita `https://teco.fariv.com.br`; portas locais entram por `--var ORIGENS` (já em `npm run dev`). Limites contam a rede IPv6 inteira (/64). `FREIO` (Rate Limiting) antes da Portaria. Tetos por dia em `DAILY` (300 nicks, 30 por aparelho ou rede, 300 salas), que não afetam nick existente. Código de sala inventado não grava nada; sala vencida se apaga por completo; partidas acertadas somem depois de uma semana.
+- **Registro:** `server/src/registro.ts`, só eventos técnicos. `divergencia` avisa quando os celulares discordam do resultado de um teco: sem trapaça, indica diferença de física entre aparelhos.
+- **Site:** `guard` em `vite.config.ts` põe a Content-Security-Policy com a conta de cada script; atributo `onclick=` no HTML quebra o build de propósito. Cabeçalhos em `vercel.json`. O endereço antigo da Vercel e a raiz do domínio levam a `/rua.html` no oficial.
+- **Consequência:** prévias da Vercel e `vite preview` não entram mais no online de verdade; testar com o servidor local.
+- **Não resolvido:** o limite de 100 mil pedidos por dia do plano grátis vale para a conta toda, e pedido recusado também conta. Firewall na frente exigiria DNS na Cloudflare; hoje está na Vercel.
+- **Antes de vender qualquer coisa:** conta com login de verdade; item comprado registrado no servidor; física conferida no servidor (com dois jogadores, em desacordo vale o retrato de quem atirou). Cosmético só muda a aparência, com preço fixo e à vista: sem caixa surpresa. Burquinha não se compra nem vira dinheiro. Consultar advogado, inclusive sobre menores, voz e chat.
+- **Voz:** aprovada para o jogo depois do teste com Xiaomi e iPhone 13. Contrato e divisão em `reference/online/VOZ-JOGO.md`.
+- **Testado em 27/12:** servidor 13/13 e mais os 5 com Wrangler local (cinco clientes, vez vencida, partida inteira, reinício, sala inexistente); navegador 24/24 com a guarda ligada; online com servidor local 1/1. **Falta:** abrir em iPhone e Android com a guarda ligada, e ver cabeçalhos e redirecionamentos no ar (só existem depois da publicação na Vercel).
+- **Ordem de publicação:** primeiro o servidor (`teco-sala`, pelo Codex, a partir desta branch); depois o site na `main`, com novo OK de Vinicius.

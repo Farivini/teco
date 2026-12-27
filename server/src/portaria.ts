@@ -1,12 +1,16 @@
 // Global, SQLite-backed authority for online nicks and purse accounting.
 // Only the Worker/Sala may invoke the reserve/settle/release endpoints.
+import { anota, tipo } from './registro.ts';
 type Env = { DONO?: string };
 type NickRow = { id: string; nick: string; hash: string; marbles: number; wins: number; empty: string | null };
 type PublicProfile = { nick: string; marbles: number; wins: number };
 type LeaseRow = { id: string; profiles: string; stake: number; friendly: number; expires: number; status: string; result: string | null };
 const DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
 const day = () => DAY.format(new Date());
-const FIRST = 5, LEASE = 45 * 60_000;
+const FIRST = 5, LEASE = 45 * 60_000, HOUR = 3_600_000, WEEK = 7 * 24 * HOUR;
+/** Tetos de novidade por dia: contra abuso, não contra quem já joga. Nick existente entra sempre. Para crescer, é só subir aqui. */
+export const DAILY = { nicks: 300, nicksPerClient: 30, rooms: 300 };
+const clientOk = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id);
 const cards: Record<string, number> = Object.freeze({ tradicional: 0, olho: 0, leitosa: 0, carambola: 0, cafezinho: 0, burcao: 0, acinho: 0, boitata: 3, boca: 7, trovoada: 15 });
 const keyOk = (key: unknown): key is string => typeof key === 'string' && key.length >= 16 && key.length <= 256;
 const digest = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), n => n.toString(16).padStart(2, '0')).join('');
@@ -26,6 +30,7 @@ const code = () => {
   return Array.from(crypto.getRandomValues(new Uint8Array(8)), n => alphabet[n & 31]).join('');
 };
 export class Portaria {
+  private swept = 0;
   constructor(private readonly ctx: DurableObjectState, private readonly env: Env) {
     const sql = ctx.storage.sql;
     sql.exec('CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, nick TEXT NOT NULL, hash TEXT NOT NULL, marbles INTEGER NOT NULL, wins INTEGER NOT NULL, empty TEXT)');
@@ -45,7 +50,10 @@ export class Portaria {
     this.sql.exec("DELETE FROM leases WHERE match_id IN (SELECT id FROM matches WHERE status = 'active' AND expires <= ?)", now);
     this.sql.exec("UPDATE matches SET status = 'expired' WHERE status = 'active' AND expires <= ?", now);
     this.sql.exec('DELETE FROM transfers WHERE expires <= ?', now);
+    // Faxina pesada só de vez em quando: rodar em todo pedido gastaria a cota de leitura.
+    if (now - this.swept < 600_000) return; this.swept = now;
     this.sql.exec('DELETE FROM rate_limits WHERE until <= ?', now);
+    this.sql.exec("DELETE FROM matches WHERE status IN ('settled','released','expired') AND expires <= ?", now - WEEK);
   }
   private refill(row: NickRow): NickRow {
     // A live lease must retain the balance checked at reservation, even across midnight.
@@ -67,11 +75,13 @@ export class Portaria {
     const row = this.readNick(idOf(nick));
     return row && equalDigest(row.hash, hash) ? this.refill(row) : undefined;
   }
-  private claim(nick: string, hash: string, register: boolean) {
+  private claim(nick: string, hash: string, register: boolean, client?: string) {
     return this.transaction(() => {
       this.clean();
       let row = this.readNick(idOf(nick));
       if (!row && register) {
+        if (client && !this.throttle('nick:' + client, DAILY.nicksPerClient, 24 * HOUR)) return error('Muitos nicks novos neste aparelho hoje. Tente amanhã.');
+        if (!this.throttle('nicks', DAILY.nicks, 24 * HOUR)) { anota('teto-diario', { de: 'nicks' }); return error('Muita gente nova hoje. Tente amanhã.'); }
         this.sql.exec('INSERT INTO profiles VALUES (?, ?, ?, ?, 0, NULL)', idOf(nick), nick, hash, FIRST);
         row = this.readNick(idOf(nick))!;
       }
@@ -158,7 +168,7 @@ export class Portaria {
     return this.transaction(() => {
       this.clean();
       // Só chave errada conta, e por aparelho: o dono pode tocar em +1 à vontade e ninguém de fora o tranca.
-      const tries = this.sql.exec<{count:number}>('SELECT count FROM rate_limits WHERE id = ?', 'admin:' + client).toArray()[0]?.count ?? 0;
+      const tries = this.sql.exec<{count:number}>('SELECT count FROM rate_limits WHERE id = ? AND until > ?', 'admin:' + client, Date.now()).toArray()[0]?.count ?? 0;
       if (tries >= 10) return error('Muitas tentativas. Espere dez minutos.');
       if (!authorized) { this.throttle('admin:' + client, 10, 600_000); return error('Acesso do dono fechado ou chave incorreta.'); }
       const action = body.action, nick = nickOf(body.nick), id = idOf(nick);
@@ -207,7 +217,7 @@ export class Portaria {
           const entered = b.code === undefined ? undefined : typeof b.code === 'string' ? b.code.trim().toUpperCase() : '';
           const generated = code();
           result = this.transfer(nick, hash, entered, entered !== undefined && entered.length === 8 ? await digest(entered) : undefined, generated, await digest(generated));
-        } else result = this.claim(nick, hash, route === '/claim');
+        } else result = this.claim(nick, hash, route === '/claim', clientOk(b.clientId) ? b.clientId : undefined);
       } else if (route === '/reserve') {
         if (!matchOk(b.matchId) || !Number.isSafeInteger(b.stake) || (b.stake as number) < 1 || (b.stake as number) > 7 || !Array.isArray(b.profiles) || b.profiles.length < 2 || b.profiles.length > 5) return Response.json(error('Partida inválida.'),{status:400});
         const profiles: {nick:string;hash:string;shooter:string}[] = [];
@@ -225,12 +235,13 @@ export class Portaria {
         result = this.transaction(() => this.release(b.matchId as string));
       } else if (route === '/room-permit' || route === '/room-attempt') {
         const clientId = b.clientId;
-        if (typeof clientId !== 'string' || !/^[0-9a-f]{64}$/.test(clientId)) return Response.json(error('Cliente inválido.'), {status:400});
+        if (!clientOk(clientId)) return Response.json(error('Cliente inválido.'), {status:400});
         result = this.transaction(() => {
           this.clean();
           const creating = route === '/room-permit';
           if (!this.throttle(route + ':' + clientId, creating ? 10 : 60, creating ? 3_600_000 : 60_000))
             return error(creating ? 'Limite de salas criadas por hora. Tente mais tarde.' : 'Muitas tentativas de entrar. Espere um minuto.');
+          if (creating && !this.throttle('rooms', DAILY.rooms, 24 * HOUR)) { anota('teto-diario', { de: 'salas' }); return error('Muitas salas criadas hoje. Tente amanhã.'); }
           return { ok: true };
         });
       } else if (route === '/admin') {
@@ -240,8 +251,9 @@ export class Portaria {
         result = this.admin(Boolean(configured && configured.length >= 12 && equal), b, typeof b.clientId === 'string' ? b.clientId : 'local', { code: fresh, hash: await digest(fresh) });
       } else return Response.json(error('Comando inválido.'), {status:404});
       return Response.json(result);
-    } catch {
+    } catch (e) {
       // No chat, nick, or credential data in logs, including thrown SQL errors.
+      anota('erro-portaria', { rota: route, tipo: tipo(e) });
       return Response.json(error('Não deu para completar. Tente de novo.'), {status:500});
     }
   }

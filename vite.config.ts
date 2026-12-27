@@ -33,10 +33,23 @@ function handsReady(): Plugin {
     buildStart() { for (const grip of ['reto', 'volta', 'curva'] as const) { const work = carving(grip, GRAIN); let next = work.next(); while (!next.done) next = work.next(); this.emitFile({ type: 'asset', name: `mao-${grip}.bin`, source: gzipSync(pack(parcel(grip, next.value)), { level: 9 }) }); } },
   };
 }
+/** Só roda código que saiu deste build e só fala com o próprio site e com o servidor das salas. Entra na página já com a conta de cada script dela. */
+function guard(): Plugin {
+  let sala = '';
+  return {
+    name: 'guarda', apply: 'build', configResolved(c) { const u = c.env.VITE_SALA_URL as string | undefined; if (u) { const o = new URL(u).origin; sala = ` ${o} ${o.replace(/^http/, 'ws')}`; } },
+    transformIndexHtml: { order: 'post', handler(html) {
+      if (/\son\w+=/.test(html.replace(/<script[\s\S]*?<\/script>/g, ''))) throw new Error('Código solto em atributo (onclick=…) não roda com a guarda ligada.');
+      const own = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => ` 'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join('');
+      const policy = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'${own}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'${sala}; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'`;
+      return [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }];
+    } },
+  };
+}
 const revision = createHash('sha256');
 for(const path of ['src/street/exact.ts','src/street/match.ts','src/street/round.ts','src/street/field.ts','src/street/nerve.ts','src/street/shooters.ts','src/street/view.ts','package-lock.json']) revision.update(readFileSync(path));
 export default defineConfig({
   define: { __TECO_VERSION__: JSON.stringify(revision.digest('hex').slice(0,24)) },
-  plugins: [physicsApart(), handsReady()], worker: { format: 'es' },
+  plugins: [physicsApart(), handsReady(), guard()], worker: { format: 'es' },
   build: { rolldownOptions: { input: { main: 'index.html', hand: 'hand.html', rua: 'rua.html' } } },
 });

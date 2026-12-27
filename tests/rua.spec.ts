@@ -255,3 +255,14 @@ test('rua: a roda do bar começa no primeiro toque, recua no teco e tem botão p
   await button.tap(); await expect(button).toHaveAttribute('aria-pressed', 'false'); await expect.poll(async () => (await music()).level).toBeLessThan(.01); await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'true');
   await page.reload(); await expect(page.locator('#loading')).toHaveAttribute('data-result', 'ok', { timeout: 45_000 }); await expect(button).toHaveAttribute('aria-pressed', 'false'); expect(errors).toEqual([]); await page.close();
 });
+test('rua: a guarda da página barra script de fora e conversa com outro endereço; tentar de novo recarrega', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page); expect(errors).toEqual([]);
+  const result = await page.evaluate(async () => {
+    const w = window as unknown as Record<string, unknown>, s = document.createElement('script'); s.textContent = 'window.invadiu=1'; document.body.append(s); const b = document.createElement('button'); b.setAttribute('onclick', 'window.invadiu=2'); document.body.append(b); b.click(); b.remove();
+    return { ran: w.invadiu, out: await fetch('https://example.com/').then(() => 'saiu', () => 'barrado') };
+  });
+  expect(result).toEqual({ ran: undefined, out: 'barrado' });
+  await page.evaluate(() => { (window as unknown as { tecoFail(t: string): void }).tecoFail('teste'); (window as unknown as { antes: boolean }).antes = true; }); await page.locator('#retry').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { antes?: boolean }).antes).catch(() => true), { timeout: 30_000 }).toBeUndefined(); await page.close();
+});

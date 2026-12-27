@@ -202,7 +202,7 @@ test('SQLite da sala e da portaria sobrevivem a reiniciar Wrangler', {skip:proce
   const url='http://127.0.0.1:'+port;
   let worker:ReturnType<typeof spawn>|undefined;
   async function start(){
-    worker=spawn(process.execPath,['node_modules/wrangler/bin/wrangler.js','dev','--local','--ip','127.0.0.1','--port',String(port),'--persist-to',directory],{env:{...process.env,WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']});
+    worker=spawn(process.execPath,['node_modules/wrangler/bin/wrangler.js','dev','--local','--ip','127.0.0.1','--port',String(port),'--persist-to',directory,'--var','ORIGENS:http://localhost,http://127.0.0.1'],{env:{...process.env,WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']});
     let output='';worker.stdout?.on('data',c=>{output+=String(c);});worker.stderr?.on('data',c=>{output+=String(c);});
     const end=Date.now()+18000;
     while(Date.now()<end){try{const r=await fetch(url+'/saude');if(r.ok){assert.equal((await r.json()).ok,true);return;}}catch{/* aguarde */}if(worker.exitCode!==null)throw Error('Wrangler encerrou: '+output.slice(-2000));await delay(200);}

@@ -5,12 +5,13 @@ type Shot = {angle:number;power:number;firm?:true;up?:true;grip?:'volta'|'esquer
 type Fact = {event:'timeout'|'leave'|'end';player?:number};
 type Snapshot = {seed:number;stake:number;players:number;online:boolean;kit:string[];help:{on:boolean};phase:'order'|'play'|'end';who:number;marbles:{id:number;radius:number;x:number;z:number;place:'ring'|'bag';holder:number;won:boolean}[];rest:({x:number;z:number}|null)[];focus:number[];tired:number[];turns:number[];log:(Shot|Fact)[];departed:number[];ring:{x:number;z:number;radius:number}};
 
+import { anota, tipo } from './registro.ts';
 type Env = { PORTARIA: DurableObjectNamespace };
 type Member = { id:string; nick:string; keyHash:string; shooter:string; bag:number; wins:number; ready:boolean; joined:number; connected:boolean; misses:number };
 type Vote = { id:string; snapshot:Snapshot; summary:string };
 type Pending = { seq:number; player:number; shot?:Shot; fact?:Fact; at:number; fallback:number; votes:Vote[]; accepted?:Vote; seen:string[]; openAt?:number };
 type State = { code:string; version:string; phase:'lobby'|'play'|'end'; owner:string; creatorNick:string; creatorSeen:boolean; players:Member[]; spectators:Member[]; chat:{nick:string;text:string;at:number}[]; stake:number; activeAt:number; matchId?:string; seed?:number; snapshot?:Snapshot; seq:number; turn:number; deadline?:number; gameDeadline?:number; friendly:boolean; pending?:Pending; correction:number; finishing?:boolean };
-type Session = { id?:string; at:number; tokens:number; chatAt:number; chatBurst:number; helloUntil:number };
+type Session = { id?:string; at:number; tokens:number; chatAt:number; chatBurst:number; helloUntil:number; client?:string };
 const HOUR=3600000, TTL=24*HOUR, TURN=60000, GAME=600000, FALLBACK=6000, SHOW=4000;
 const MAX_MESSAGE=131072;
 const finite=(v:unknown): v is number => typeof v==='number'&&Number.isFinite(v);
@@ -26,11 +27,13 @@ const json=(v:unknown,status=200)=>Response.json(v,{status});
 
 export class Sala {
   private state?:State;
+  private stored=false;
   private queue:Promise<void>=Promise.resolve();
   private serial<T>(task:()=>Promise<T>):Promise<T>{const next=this.queue.then(task);this.queue=next.then(()=>{},()=>{});return next;}
   constructor(private ctx:DurableObjectState,private env:Env){
-    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)');
-    const row=ctx.storage.sql.exec<{state:string}>('SELECT state FROM room WHERE id=1').toArray()[0];
+    // Código inventado não pode deixar rastro: a tabela só nasce quando a sala é criada de verdade.
+    this.stored=ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='room'").toArray().length>0;
+    const row=this.stored?ctx.storage.sql.exec<{state:string}>('SELECT state FROM room WHERE id=1').toArray()[0]:undefined;
     if(row)this.state=JSON.parse(row.state);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping','pong'));
     // Attachments survive hibernation; establish presence from actual connections.
@@ -44,7 +47,8 @@ export class Sala {
   private presence(){for(const m of this.members())m.connected=this.sockets(m.id).some(s=>s.readyState===1);}
   private async persist(){
     const s=this.state;
-    if(!s){this.ctx.storage.sql.exec('DELETE FROM room');await this.ctx.storage.deleteAlarm();return;}
+    if(!s){if(this.stored){await this.ctx.storage.deleteAlarm();await this.ctx.storage.deleteAll();this.stored=false;}return;}
+    if(!this.stored){this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)');this.stored=true;}
     this.ctx.storage.sql.exec('INSERT INTO room(id,state) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state',JSON.stringify(s));
     const timers=[s.activeAt+TTL,...this.ctx.getWebSockets().flatMap(ws=>{const a=this.session(ws);return a&&!a.id?[a.helloUntil]:[];})];
     if(s.phase==='play'){
@@ -81,7 +85,7 @@ export class Sala {
     if(req.headers.get('Upgrade')?.toLowerCase()!=='websocket')return json({ok:false,error:'Use o jogo para entrar.'},426);
     if(this.ctx.getWebSockets().length>=28)return json({ok:false,error:'Sala cheia.'},429);
     const pair=new WebSocketPair(),now=Date.now();
-    this.ctx.acceptWebSocket(pair[1]);pair[1].serializeAttachment({at:now,tokens:12,chatAt:0,chatBurst:2,helloUntil:now+10000} satisfies Session);
+    this.ctx.acceptWebSocket(pair[1]);pair[1].serializeAttachment({at:now,tokens:12,chatAt:0,chatBurst:2,helloUntil:now+10000,client:req.headers.get('X-Teco-Cliente')??undefined} satisfies Session);
     await this.persist();return new Response(null,{status:101,webSocket:pair[0]});
   }
   async webSocketMessage(ws:WebSocket,data:string|ArrayBuffer){
@@ -101,7 +105,7 @@ export class Sala {
         this.state.activeAt=now;
         await this.handle(ws,member,msg);
         await this.persist();
-      }catch{this.fail(ws,'Não deu para processar. Tente novamente.');await this.persist();}
+      }catch(e){anota('erro-sala',{fase:this.state?.phase??'nenhuma',tipo:tipo(e)});this.fail(ws,'Não deu para processar. Tente novamente.');await this.persist();}
     });
   }
   private async hello(ws:WebSocket,msg:Record<string,any>){
@@ -110,7 +114,7 @@ export class Sala {
     if(typeof msg.nick!=='string'||msg.nick.length>240||typeof msg.key!=='string'||msg.key.length<16||msg.key.length>256||typeof msg.shooter!=='string'||!['tradicional','olho','leitosa','carambola','cafezinho','burcao','acinho','boitata','boca','trovoada'].includes(msg.shooter)){
       this.fail(ws,'Nick, jogadeira ou chave inválidos.');return;
     }
-    const auth=await this.desk('/claim',{nick:msg.nick,key:msg.key});
+    const auth=await this.desk('/claim',{nick:msg.nick,key:msg.key,clientId:a.client});
     if(!auth.ok){this.send(ws,{type:'error',error:auth.error??'Nick não disponível.',code:'nick'});return;}
     const p=auth.profile,hash=await sha(msg.key);let m=this.members().find(m=>m.nick.toLocaleLowerCase('pt-BR')===String(p.nick).toLocaleLowerCase('pt-BR'));
     if(m&&m.keyHash!==hash){
@@ -227,7 +231,8 @@ export class Sala {
     const expected=s.players.filter((p,i)=>p.connected&&!s.snapshot?.departed.includes(i)).length;
     if(!force&&!majority&&q.votes.length<expected)return;
     const chosen=majority??main??q.votes[0];if(!chosen)return;
-    if(q.votes.some(v=>v.summary!==chosen.summary))s.correction++;
+    // Celulares discordaram do resultado do teco: se aparecer sem ninguém trapaceando, a física difere entre aparelhos.
+    if(q.votes.some(v=>v.summary!==chosen.summary)){s.correction++;anota('divergencia',{jogadores:s.players.length,votos:q.votes.length,maioria:!!majority});}
     q.accepted=chosen;s.snapshot=chosen.snapshot;s.turn=s.snapshot.who;
     q.openAt=Date.now()+SHOW;
     await this.persist();this.broadcast({type:'snapshot',seq:q.seq,snapshot:chosen.snapshot,summary:chosen.summary});await this.maybeOpen();
@@ -255,6 +260,7 @@ export class Sala {
     const r=await this.desk('/settle',{matchId:s.matchId,gains:this.gains(s.snapshot)});
     if(!r.ok){
       // Reserva liberada pelo dono/expirada ou acerto recusado: não repetir eternamente nem anunciar vitória que não foi gravada.
+      anota('acerto-recusado',{jogadores:s.players.length});
       await this.desk('/release',{matchId:s.matchId});
       s.finishing=false;s.pending=undefined;s.snapshot=undefined;s.phase='lobby';s.matchId=undefined;s.deadline=undefined;s.gameDeadline=undefined;s.players.forEach(p=>p.ready=false);
       this.promote();await this.persist();this.stateAll();this.broadcast({type:'error',error:'Não foi possível acertar os saquinhos. A partida não foi contabilizada.'});return;
@@ -271,6 +277,7 @@ export class Sala {
       if(!q.accepted&&now>=q.fallback){
         // No independent device could recover this shot. Do not award unconfirmed money or wins.
         if(now-q.at>=30000||!this.members().some(p=>p.connected)){
+          anota('jogada-perdida',{jogadores:s.players.length,conectados:s.players.filter(p=>p.connected).length});
           if(s.matchId)await this.desk('/release',{matchId:s.matchId});
           s.pending=undefined;s.snapshot=undefined;s.phase='lobby';s.matchId=undefined;s.deadline=undefined;s.gameDeadline=undefined;s.players.forEach(p=>p.ready=false);
           this.promote();await this.persist();this.stateAll();this.broadcast({type:'error',error:'Não conseguimos recuperar a última jogada. Os saquinhos não mudaram.'});return;
