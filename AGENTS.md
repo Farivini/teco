@@ -415,3 +415,10 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - Node 24, npm ci sem scripts em raiz e servidor; os dois builds passaram (`dist` e `dist-online`). Playwright online contra o servidor público: 1/1 em 1,2 min, dois contextos Chromium (393x852 e 852x393) e três clientes WebSocket; sala por link, chat literal, cinco jogadores, teco, visão de quem joga/assiste, passagem de vez, resultado por saída e revanche. A primeira tentativa falhou pela rede do ambiente (certificado do proxy e DNS). Repetido com CA do proxy no perfil temporário Chromium e agente HTTPS nativo do Node configurado para o proxy; sem modificar código ou asserções.
 - Regressão após o online: geometria/física/regras 104/104; Playwright geral com 3 workers 22/22 (o 1 opt-in online foi executado separadamente e passou). Sem teste em celular físico, Safari/iPhone ou partida natural inteira pela internet (esta última foi testada localmente no handoff anterior).
 - Próximo passo: fast-forward da main sem force somente após todos os testes acima, confirmar deploy Vercel e o fluxo público em dois contextos isolados no endereço https://teco-bice.vercel.app/rua.html. Reverter se houver falha do site publicado.
+
+### 2026-12-27 — Claude — domínio, voz e trilha (só pesquisa; o jogo não mudou)
+- **Endereço oficial:** https://teco.fariv.com.br/rua.html. O da Vercel continua valendo. A linha de `ORIGENS` do commit `19e4acd` já está nesta branch: não publicar o servidor sem ela.
+- **Quem joga:** cinco adultos, com Poco, Samsung e iPhone.
+- **Voz:** RealtimeKit da Cloudflare, só áudio, opcional, microfone desligado ao entrar, sem gravação. Primeiro uma página de teste separada: `reference/online/VOZ.md`. Voz nunca pode travar a partida.
+- **Trilha "Roda atrás do muro":** Vinicius gostou dos 10 minutos e pediu que pareça longe, tocando num bar. Tudo por código, semente própria, nunca o sorteio da partida. Aguarda ele escolher a distância; protótipo fora do repositório.
+- **Direitos da trilha:** composição por regras próprias, sem obra de referência. A lei brasileira não é clara sobre música feita com ajuda de IA: não prometer direitos garantidos.
