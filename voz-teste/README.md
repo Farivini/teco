@@ -28,3 +28,6 @@ Roteiro completo: [VOZ.md](../reference/online/VOZ.md). Verifique sobretudo se W
 
 ## Dependências
 RealtimeKit 2.2.0 fixado, lockfile versionado. npm audit: dois registros moderados para uma mesma causa transitiva, `uuid@8.3.2` [GHSA-w5hq-g745-h8pq](https://github.com/advisories/GHSA-w5hq-g745-h8pq), funções v3/v5/v6 com buffer fornecido. Nosso código não chama essas funções. Não forçamos downgrade/override incompatível. Zero alto/crítico na auditoria. Não afirmamos que a dependência inteira foi auditada independentemente.
+
+## Piloto 2: falha de mídia
+O código 0014 indica que o SDK não estabeleceu WebRTC; não significa PIN incorreto. A tela permite comparar **Via relay (TURN)** (padrão deste piloto após falhas repetidas) e **Automática**. A opção relay é o override documentado `forceRelay`, não contrata serviço TURN separado. Copie o relatório após uma falha: código do SDK, modo, etapa e últimos estados de sinalização/mídia permanecem acessíveis. Em caso de falha em ambas as opções, verifique o [pré-teste oficial](https://test.realtime.cloudflare.com/) e tente outra rede. [Documentação dos overrides](https://developers.cloudflare.com/realtime/realtimekit/humans/core/overrides/).
