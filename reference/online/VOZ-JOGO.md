@@ -34,3 +34,8 @@ Sexta pessoa recusada; mesma pessoa voltando; saída inventada sem gravação; s
 - Falha de voz nunca atrapalha a partida: a chamada fica fora da fila da sala e tem limite de tentativas próprio.
 - A guarda da página (`vite.config.ts`, `guard`) precisará liberar os endereços do RealtimeKit.
 - O SDK só é baixado quando a pessoa toca no microfone.
+
+## Revisão de `ba4202a` (Claude, 27/12)
+Segue o contrato. **Corrigir antes de publicar:** uma única remoção que falha em uma sala faz `Budget.reserve` recusar todas as salas, com o motivo errado (`teto`). A hora inteira já está reservada, então a trava não é necessária enquanto `now < expires`. Travar só depois do vencimento, se a pessoa ainda não saiu, e responder `fora` nesse caso.
+
+**Para a integração:** `entrar` responde `fora` por alguns segundos enquanto a reunião anterior fecha; o jogo tenta de novo com calma. O servidor das salas precisa chamar `sair` quando a pessoa cai ou sai, senão a hora inteira conta no teto.
