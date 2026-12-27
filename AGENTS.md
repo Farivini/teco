@@ -420,5 +420,5 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - **Endereço oficial:** https://teco.fariv.com.br/rua.html. O da Vercel continua valendo. A linha de `ORIGENS` do commit `19e4acd` já está nesta branch: não publicar o servidor sem ela.
 - **Quem joga:** cinco adultos, com Poco, Samsung e iPhone.
 - **Voz:** RealtimeKit da Cloudflare, só áudio, opcional, microfone desligado ao entrar, sem gravação. Primeiro uma página de teste separada: `reference/online/VOZ.md`. Voz nunca pode travar a partida.
-- **Trilha "Roda atrás do muro":** Vinicius gostou dos 10 minutos e pediu que pareça longe, tocando num bar. Tudo por código, semente própria, nunca o sorteio da partida. Aguarda ele escolher a distância; protótipo fora do repositório.
+- **Trilha "Roda atrás do muro":** Vinicius gostou dos 10 minutos e pediu que pareça longe, tocando num bar. Tudo por código, semente própria, nunca o sorteio da partida. Aguarda ele escolher a distância. Protótipo e estudo em `reference/trilha/`, fora do jogo: `render.mjs` compõe, `bar.py` leva a roda para o bar (rodar dentro de `prototipo/`, com as pastas `../amostras` e `../medidas`).
 - **Direitos da trilha:** composição por regras próprias, sem obra de referência. A lei brasileira não é clara sobre música feita com ajuda de IA: não prometer direitos garantidos.

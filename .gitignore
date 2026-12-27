@@ -12,3 +12,6 @@ test-results/
 .DS_Store
 
 dist-online/
+
+reference/trilha/amostras/
+reference/trilha/medidas/
