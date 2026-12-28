@@ -266,3 +266,14 @@ test('rua: a guarda da página barra script de fora e conversa com outro endere�
   await page.evaluate(() => { (window as unknown as { tecoFail(t: string): void }).tecoFail('teste'); (window as unknown as { antes: boolean }).antes = true; }); await page.locator('#retry').click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { antes?: boolean }).antes).catch(() => true), { timeout: 30_000 }).toBeUndefined(); await page.close();
 });
+test('rua: a música volta mesmo se o celular travado levar junto quem a compõe', async ({ browser }) => {
+  test.setTimeout(120_000); const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+  // O compositor morre calado: recebe o pedido e nunca mais responde.
+  await page.addInitScript(() => { const w = window as unknown as { mudo: boolean; musicos: number }, ask = Worker.prototype.postMessage, Real = Worker; w.musicos = 0; const dead = new WeakSet<Worker>();
+    window.Worker = class extends Real { constructor(u: string | URL, o?: WorkerOptions) { super(u, o); if (String(u).includes('worker-')) w.musicos++; } } as typeof Worker;
+    Worker.prototype.postMessage = function (this: Worker, ...a: unknown[]) { if (a[0] && typeof a[0] === 'object' && 'semente' in a[0]) { if (w.mudo) { dead.add(this); w.mudo = false; } if (dead.has(this)) return; } (ask as (...x: unknown[]) => void).apply(this, a); }; });
+  await open(page, '&debug'); const music = () => page.evaluate(() => ({ ...(window as unknown as { teco: { music(): { blocks: number; ahead: number; context?: string } } }).teco.music(), players: (window as unknown as { musicos: number }).musicos }));
+  await page.locator('#sound').tap(); await page.locator('#sound').tap(); await expect.poll(async () => (await music()).blocks, { timeout: 30_000 }).toBeGreaterThan(1); const before = await music();
+  await page.evaluate(() => { (window as unknown as { mudo: boolean }).mudo = true; }); await expect.poll(async () => (await music()).ahead, { timeout: 40_000 }).toBeLessThan(0); expect((await music()).blocks).toBeLessThanOrEqual(before.blocks + 1); expect((await music()).players).toBe(1);
+  await page.waitForTimeout(15_500); await page.touchscreen.tap(196, 8); await expect.poll(async () => (await music()).ahead, { timeout: 20_000 }).toBeGreaterThan(0); expect((await music()).players).toBe(2); await page.close();
+});

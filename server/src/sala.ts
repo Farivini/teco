@@ -6,13 +6,23 @@ type Fact = {event:'timeout'|'leave'|'end';player?:number};
 type Snapshot = {seed:number;stake:number;players:number;online:boolean;kit:string[];help:{on:boolean};phase:'order'|'play'|'end';who:number;marbles:{id:number;radius:number;x:number;z:number;place:'ring'|'bag';holder:number;won:boolean}[];rest:({x:number;z:number}|null)[];focus:number[];tired:number[];turns:number[];log:(Shot|Fact)[];departed:number[];ring:{x:number;z:number;radius:number}};
 
 import { anota, tipo } from './registro.ts';
-type Env = { PORTARIA: DurableObjectNamespace };
-type Member = { id:string; nick:string; keyHash:string; shooter:string; bag:number; wins:number; ready:boolean; joined:number; connected:boolean; misses:number };
+/** Serviço `teco-voz`, sem endereço público. Sem ele a sala funciona igual e o botão de voz não aparece. */
+type Voz = {
+  entrar(a:{sala:string;membro:string;lugar:number}):Promise<{ok:true;token:string;expira:number}|{ok:false;motivo:'cheia'|'teto'|'fora'}>;
+  sair(a:{sala:string;membro:string}):Promise<void>;
+  encerrar(a:{sala:string}):Promise<void>;
+};
+type Env = { PORTARIA: DurableObjectNamespace; VOZ?: Voz };
+/** Lugar na voz, de 1 a 5: é fixo enquanto a pessoa está nela, mesmo que a ordem dos jogadores mude. `gone`: quando a conexão caiu. */
+type VoiceSeat = { id:string; lugar:number; gone?:number };
+type Member = { id:string; nick:string; keyHash:string; shooter:string; bag:number; wins:number; ready:boolean; joined:number; connected:boolean; misses:number; calls?:number; callAt?:number };
 type Vote = { id:string; snapshot:Snapshot; summary:string };
 type Pending = { seq:number; player:number; shot?:Shot; fact?:Fact; at:number; fallback:number; votes:Vote[]; accepted?:Vote; seen:string[]; openAt?:number };
-type State = { code:string; version:string; phase:'lobby'|'play'|'end'; owner:string; creatorNick:string; creatorSeen:boolean; players:Member[]; spectators:Member[]; chat:{nick:string;text:string;at:number}[]; stake:number; activeAt:number; matchId?:string; seed?:number; snapshot?:Snapshot; seq:number; turn:number; deadline?:number; gameDeadline?:number; friendly:boolean; pending?:Pending; correction:number; finishing?:boolean };
+type State = { code:string; version:string; phase:'lobby'|'play'|'end'; owner:string; creatorNick:string; creatorSeen:boolean; players:Member[]; spectators:Member[]; chat:{nick:string;text:string;at:number}[]; stake:number; activeAt:number; matchId?:string; seed?:number; snapshot?:Snapshot; seq:number; turn:number; deadline?:number; gameDeadline?:number; friendly:boolean; pending?:Pending; correction:number; finishing?:boolean; voice?:VoiceSeat[] };
 type Session = { id?:string; at:number; tokens:number; chatAt:number; chatBurst:number; helloUntil:number; client?:string };
 const HOUR=3600000, TTL=24*HOUR, TURN=60000, GAME=600000, FALLBACK=6000, SHOW=4000;
+/** Voz: quanto a sala espera quem caiu, quanto espera o serviço, e pedidos de entrada por pessoa (6 de uma vez, depois um a cada 20 s). */
+const VOICE_GRACE=20000, VOICE_WAIT=30000, CALLS=6, CALL_EVERY=20000;
 const MAX_MESSAGE=131072;
 const finite=(v:unknown): v is number => typeof v==='number'&&Number.isFinite(v);
 const int=(v:unknown,lo:number,hi:number): v is number => finite(v)&&Number.isInteger(v)&&v>=lo&&v<=hi;
@@ -22,7 +32,7 @@ async function sha(v:string){return Array.from(new Uint8Array(await crypto.subtl
 function validShot(s:unknown): s is Shot {
   return record(s)&&Object.keys(s).every(k=>['angle','power','firm','up','grip'].includes(k))&&finite(s.angle)&&Math.abs(s.angle)<=100*Math.PI&&finite(s.power)&&s.power>=0&&s.power<=1&&[undefined,true].includes(s.firm)&&[undefined,true].includes(s.up)&&[undefined,'volta','esquerda','direita'].includes(s.grip);
 }
-const publicMember=({keyHash,joined,misses,...m}:Member)=>m;
+const publicMember=({keyHash,joined,misses,calls,callAt,...m}:Member)=>m;
 const json=(v:unknown,status=200)=>Response.json(v,{status});
 
 export class Sala {
@@ -46,11 +56,12 @@ export class Sala {
   private sockets(id:string){return this.ctx.getWebSockets().filter(ws=>this.session(ws)?.id===id);}
   private presence(){for(const m of this.members())m.connected=this.sockets(m.id).some(s=>s.readyState===1);}
   private async persist(){
+    this.tidyVoice();
     const s=this.state;
     if(!s){if(this.stored){await this.ctx.storage.deleteAlarm();await this.ctx.storage.deleteAll();this.stored=false;}return;}
     if(!this.stored){this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)');this.stored=true;}
     this.ctx.storage.sql.exec('INSERT INTO room(id,state) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state',JSON.stringify(s));
-    const timers=[s.activeAt+TTL,...this.ctx.getWebSockets().flatMap(ws=>{const a=this.session(ws);return a&&!a.id?[a.helloUntil]:[];})];
+    const timers=[s.activeAt+TTL,...this.ctx.getWebSockets().flatMap(ws=>{const a=this.session(ws);return a&&!a.id?[a.helloUntil]:[];}),...(s.voice??[]).flatMap(v=>v.gone?[v.gone+VOICE_GRACE]:[])];
     if(s.phase==='play'){
       if(s.finishing)timers.push(Date.now()+2000);
       else if(s.pending){if(s.pending.openAt)timers.push(s.pending.openAt);else timers.push(s.pending.fallback);}
@@ -61,7 +72,7 @@ export class Sala {
   }
   private public(){
     const s=this.state!;
-    return {code:s.code,version:s.version,phase:s.phase,owner:s.owner,players:s.players.map(publicMember),spectators:s.spectators.map(publicMember),stake:s.stake,chat:s.chat,matchId:s.matchId,seed:s.seed,snapshot:s.snapshot,turn:s.turn,seq:s.seq,deadline:s.deadline,gameDeadline:s.gameDeadline,friendly:s.friendly,corrections:s.correction,pending:s.pending?{type:s.pending.shot?'shot':'fact',seq:s.pending.seq,player:s.pending.player,shot:s.pending.shot,fact:s.pending.fact,accepted:!!s.pending.accepted}:undefined,serverNow:Date.now()};
+    return {code:s.code,version:s.version,phase:s.phase,owner:s.owner,players:s.players.map(publicMember),spectators:s.spectators.map(publicMember),stake:s.stake,chat:s.chat,matchId:s.matchId,seed:s.seed,snapshot:s.snapshot,turn:s.turn,seq:s.seq,deadline:s.deadline,gameDeadline:s.gameDeadline,friendly:s.friendly,corrections:s.correction,pending:s.pending?{type:s.pending.shot?'shot':'fact',seq:s.pending.seq,player:s.pending.player,shot:s.pending.shot,fact:s.pending.fact,accepted:!!s.pending.accepted}:undefined,voice:this.env.VOZ?(s.voice??[]).map(({id,lugar})=>({id,lugar})):undefined,serverNow:Date.now()};
   }
   private broadcast(message:unknown){for(const ws of this.ctx.getWebSockets())if(this.session(ws)?.id)this.send(ws,message);}
   private stateAll(){const st=this.public();for(const ws of this.ctx.getWebSockets())if(this.session(ws)?.id)this.send(ws,{type:'state',state:st,me:this.session(ws).id});}
@@ -119,7 +130,7 @@ export class Sala {
     const p=auth.profile,hash=await sha(msg.key);let m=this.members().find(m=>m.nick.toLocaleLowerCase('pt-BR')===String(p.nick).toLocaleLowerCase('pt-BR'));
     if(m&&m.keyHash!==hash){
       // Portaria already validated the current key. A transfer replaces the old device.
-      for(const old of this.sockets(m.id))old.close(1008,'nick transferido');m.keyHash=hash;
+      for(const old of this.sockets(m.id))old.close(1008,'nick transferido');m.keyHash=hash;this.dropVoice(m.id);
     }
     const reqWins:Record<string,number>={boitata:3,boca:7,trovoada:15};
     if((reqWins[msg.shooter]??0)>p.wins){this.fail(ws,'Essa jogadeira ainda não foi liberada.');return;}
@@ -143,11 +154,12 @@ export class Sala {
   private async handle(ws:WebSocket,m:Member,msg:Record<string,any>){
     const s=this.state!,owner=s.owner===m.id,p=s.players.indexOf(m);
     if(msg.type==='leave'){
-      ws.close(1000,'saiu');m.connected=false;
+      ws.close(1000,'saiu');m.connected=false;this.dropVoice(m.id);
       if(s.phase==='play'&&p>=0){if(!s.pending)await this.fact({event:'leave',player:p});else m.misses=3;}
       else{s.players=s.players.filter(x=>x!==m);s.spectators=s.spectators.filter(x=>x!==m);}
       if(s.phase==='lobby')this.promote();this.host();this.stateAll();return;
     }
+    if(msg.type==='voice'){this.voice(ws,m,p,msg.on);return;}
     if(s.phase!=='play'){
       if(msg.type==='chat'){
         if(typeof msg.text!=='string'||!msg.text.trim()||Array.from(msg.text).length>200){this.fail(ws,'Mensagem de até 200 caracteres.');return;}
@@ -185,6 +197,50 @@ export class Sala {
     if(msg.type==='seen'&&s.pending?.accepted&&msg.seq===s.pending.seq){
       if(!s.pending.seen.includes(m.id))s.pending.seen.push(m.id);
       await this.maybeOpen();return;
+    }
+  }
+  /** Só reserva o lugar. A chamada ao serviço de voz sai por fora da fila da sala: lenta ou quebrada, ela não segura a partida. */
+  private voice(ws:WebSocket,m:Member,p:number,on:unknown){
+    const s=this.state!,now=Date.now();
+    if(on===false){if(this.dropVoice(m.id))this.stateAll();return;}
+    if(on!==true||!this.env.VOZ||p<0){this.send(ws,{type:'voice',ok:false,motivo:'fora'});return;}
+    m.calls=Math.min(CALLS,(m.calls??CALLS)+(now-(m.callAt??now))/CALL_EVERY);m.callAt=now;
+    if(m.calls<1){this.send(ws,{type:'voice',ok:false,motivo:'calma'});return;}m.calls--;
+    this.tidyVoice();const seats=s.voice??=[];let seat=seats.find(v=>v.id===m.id);
+    if(!seat){const lugar=[1,2,3,4,5].find(n=>!seats.some(v=>v.lugar===n));if(!lugar){this.send(ws,{type:'voice',ok:false,motivo:'cheia'});return;}seat={id:m.id,lugar};seats.push(seat);}
+    this.stateAll();this.ctx.waitUntil(this.enterVoice(ws,seat));
+  }
+  private async enterVoice(ws:WebSocket,seat:VoiceSeat){
+    const {id,lugar}=seat;
+    const r=await this.callVoice(id,v=>v.entrar({sala:this.ctx.id.toString(),membro:id,lugar}));
+    await this.serial(async()=>{
+      const s=this.state;if(!s?.voice?.includes(seat))return; // saiu (ou saiu e pediu de novo) enquanto entrava: o `sair` já está na fila desta pessoa
+      if(r?.ok){this.send(ws,{type:'voice',ok:true,token:r.token,dura:r.expira-Date.now()});return;}
+      this.dropVoice(id);await this.persist();this.stateAll();
+      this.send(ws,{type:'voice',ok:false,motivo:r?.motivo==='teto'?'teto':'fora'}); // 'cheia' aqui é um lugar que ainda está sendo liberado
+    });
+  }
+  /** Um pedido por vez para cada pessoa, na ordem: um `sair` nunca ultrapassa o `entrar` que veio antes dele. */
+  private lines=new Map<string,Promise<unknown>>();
+  private callVoice<T>(id:string,fn:(v:Voz)=>Promise<T>):Promise<T|undefined>{
+    const next=(this.lines.get(id)??Promise.resolve()).then(async()=>{
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      try{return await Promise.race([fn(this.env.VOZ!),new Promise<undefined>(r=>{timer=setTimeout(()=>{anota('voz-demorou');r(undefined);},VOICE_WAIT);})]);}
+      catch(e){anota('voz-falha',{tipo:tipo(e)});return undefined;}finally{if(timer)clearTimeout(timer);}
+    });
+    this.lines.set(id,next);this.ctx.waitUntil(next.then(()=>{if(this.lines.get(id)===next)this.lines.delete(id);}));return next;
+  }
+  /** Sem o `sair`, a hora inteira contaria no teto do mês. */
+  private dropVoice(id:string){
+    const s=this.state;if(!s?.voice?.some(v=>v.id===id))return false;
+    s.voice=s.voice.filter(v=>v.id!==id);if(this.env.VOZ)void this.callVoice(id,v=>v.sair({sala:this.ctx.id.toString(),membro:id}));return true;
+  }
+  /** Quem deixou de ser jogador sai da voz na hora; quem só caiu tem um tempinho para voltar. */
+  private tidyVoice(){
+    const s=this.state,now=Date.now();
+    for(const v of s?.voice??[]){
+      const m=s!.players.find(p=>p.id===v.id);if(m?.connected){v.gone=undefined;continue;}
+      v.gone??=now;if(!m||now>=v.gone+VOICE_GRACE)this.dropVoice(v.id);
     }
   }
   private maxStake(){const n=this.state!.players.length;return n<3?7:n===3?5:3;}
@@ -307,7 +363,7 @@ export class Sala {
   private async alarmInside(){
     const s=this.state;if(!s)return;
     const now=Date.now();for(const ws of this.ctx.getWebSockets()){const a=this.session(ws);if(a&&!a.id&&now>a.helloUntil)ws.close(1008,'tempo');}
-    if(now>=s.activeAt+TTL){if(s.phase==='play'&&s.matchId)await this.desk('/release',{matchId:s.matchId});for(const ws of this.ctx.getWebSockets())ws.close(1000,'sala expirou');this.state=undefined;await this.persist();return;}
+    if(now>=s.activeAt+TTL){if(s.phase==='play'&&s.matchId)await this.desk('/release',{matchId:s.matchId});for(const ws of this.ctx.getWebSockets())ws.close(1000,'sala expirou');if(this.env.VOZ&&s.voice?.length)void this.callVoice('sala',v=>v.encerrar({sala:this.ctx.id.toString()}));this.state=undefined;await this.persist();return;}
     await this.expire(now);await this.persist();
   }
 }

@@ -3,6 +3,7 @@ import { cleanNick, type Profile } from './profile.ts';
 import { SHOOTERS, SUPREMAS, type ShooterId } from './shooters.ts';
 import { VERSION } from './version.ts';
 import type { Snapshot, Shot, Fact } from './match.ts';
+import { createVoice, type VoiceMessage } from './voz.ts';
 
 export type Member = { id:string; nick:string; shooter:ShooterId; bag:number; wins:number; ready:boolean; connected:boolean };
 export type RoomState = {
@@ -10,7 +11,7 @@ export type RoomState = {
   spectators: Member[] | number; stake:number; matchId?:string; seed?:number; snapshot?:Snapshot;
   turn?:number; seq?:number; deadline?:number; gameDeadline?:number; friendly?:boolean;
   chat?:{nick:string;text:string;at:number}[]; me?:string;
-  corrections?:number; serverNow?:number;
+  corrections?:number; serverNow?:number; voice?:{id:string;lugar:number}[];
   pending?:{type?:'shot'|'fact';seq:number;player:number;shot?:Shot;fact?:Fact;accepted?:boolean};
 };
 export type ServerMessage = {type:'state'; state:RoomState;me:string} |
@@ -18,7 +19,7 @@ export type ServerMessage = {type:'state'; state:RoomState;me:string} |
   {type:'shot';shot:Shot;seq:number;player:number} |
   {type:'snapshot';snapshot:Snapshot;seq:number;summary?:string; [name:string]:unknown} |
   {type:'requestSnapshot';seq:number} |
-  {type:'fact';fact:Fact;seq:number;[name:string]:unknown};
+  {type:'fact';fact:Fact;seq:number;[name:string]:unknown} | VoiceMessage;
 type PurseView = {marbles:number;wins:number};
 type Callbacks = {
   ready:()=>boolean; start:(state:RoomState)=>void; event:(message:ServerMessage)=>void; exit:()=>void;
@@ -58,6 +59,7 @@ export function createOnline(callbacks:Callbacks){
   let socket:WebSocket|undefined, state:RoomState|undefined, identity:Identity|undefined, me:string|undefined, code='', retry=0, retryTimer=0, handshakeTimer=0, generation=0, stopped=true, adminKey='';
   let lobbyParts:{players:HTMLElement;chat:HTMLElement;stake:HTMLSelectElement;ready:HTMLButtonElement;start:HTMLButtonElement;note:HTMLElement;again:HTMLButtonElement;result:HTMLElement} | undefined;
   let playingId='', pendingId='', readyTimer=0, heartbeat=0, pongTimer=0;
+  const voice=createVoice(message=>{if(socket?.readyState!==WebSocket.OPEN)return false;socket.send(JSON.stringify(message));return true;});
   const notice=(text:string)=>{status.textContent=text;};
   let toast=el('p','online-toast');toast.hidden=true;document.body.append(toast);
   const warn=(text:string)=>{notice(text);toast.textContent=text;toast.hidden=!root.hidden;};
@@ -71,7 +73,7 @@ export function createOnline(callbacks:Callbacks){
   function address(room:string){try{const url=new URL(location.href);if(room)url.searchParams.set('sala',room);else url.searchParams.delete('sala');history.replaceState(null,'',url.href);}catch{/* endereço fixo: só não volta sozinho */}}
   function clearTimers(){clearTimeout(retryTimer);clearTimeout(handshakeTimer);clearTimeout(readyTimer);clearTimeout(pongTimer);clearInterval(heartbeat);retryTimer=handshakeTimer=readyTimer=pongTimer=heartbeat=0;}
   function close(){
-    stopped=true;generation++;clearTimers();if(socket?.readyState===WebSocket.OPEN)try{socket.send(JSON.stringify({type:'leave'}));}catch{/* closed */}
+    voice.update();stopped=true;generation++;clearTimers();if(socket?.readyState===WebSocket.OPEN)try{socket.send(JSON.stringify({type:'leave'}));}catch{/* closed */}
     socket?.close();socket=undefined;state=undefined;me=undefined;lobbyParts=undefined;playingId='';pendingId='';code='';address('');remember();adminKey='';root.hidden=true;toast.hidden=true;
   }
   function remember(){if(identity)store(SESSION,JSON.stringify({code,nick:identity.nick,shooter:identity.shooter}));}
@@ -88,7 +90,7 @@ export function createOnline(callbacks:Callbacks){
     if(ver)warn(ver);
   }
   function versionMismatch(v:string){
-    stopped=true;clearTimers();socket?.close();reset('Tem versão nova','Atualize o jogo para entrar nesta sala.');
+    stopped=true;voice.update();clearTimers();socket?.close();reset('Tem versão nova','Atualize o jogo para entrar nesta sala.');
     if(!reloadOnce('version:'+code+':'+v))body.append(el('p','','A sala usa uma versão diferente. Peça um novo link ou volte depois.'),back());
   }
   function begin(s:RoomState){
@@ -101,16 +103,18 @@ export function createOnline(callbacks:Callbacks){
     if(playingId!==id){playingId=id;callbacks.start(s);}
   }
   function receive(m:ServerMessage){
+    if(m.type==='voice'){voice.answer(m);return;}
     if(m.type==='state'){
       if(!m.state || !Array.isArray(m.state.players))return;
       if(m.state.version&&m.state.version!==VERSION){versionMismatch(m.state.version);return;}
       me=m.me||me;state={...m.state,me};m={...m,state};remember();retry=0;clearTimeout(handshakeTimer);notice('');toast.hidden=true;
       if(state.phase==='play')begin(state);
       else{playingId='';pendingId='';renderLobby();}
+      voice.update(state,me);
     }else if(m.type==='error'){
       const error=m.error||m.message||'Pedido recusado.';
       if(m.code==='version'||/versão nova|versao nova|version/i.test(error)){versionMismatch(error);return;}
-      if(!state||m.code==='missing'){stopped=true;clearTimers();socket?.close();code='';address('');remember();state=undefined;callbacks.exit();reset(m.code==='missing'?'Sala não encontrada':'Não entrou na sala',error);body.append(back());return;}
+      if(!state||m.code==='missing'){stopped=true;clearTimers();socket?.close();code='';address('');remember();state=undefined;voice.update();callbacks.exit();reset(m.code==='missing'?'Sala não encontrada':'Não entrou na sala',error);body.append(back());return;}
       warn(error);
     }
     callbacks.event(m);
@@ -151,7 +155,7 @@ export function createOnline(callbacks:Callbacks){
     const submit=el('button','','Enviar');submit.type='submit';form.append(text,submit);
     form.onsubmit=e=>{e.preventDefault();const value=text.value.trim();if(!value||socket?.readyState!==WebSocket.OPEN)return;send({type:'chat',text:value});text.value='';};
     text.onkeydown=e=>e.stopPropagation();
-    chatSection.append(el('h2','','Chat da sala'),chat,form);body.append(controls,result,wager,players,note,chatSection);
+    chatSection.append(el('h2','','Chat da sala'),chat,form);body.append(controls,result,wager,players,voice.view,note,chatSection);
     body.append(button('Gerar código para outro celular',async()=>{if(!identity)return;try{const a=await request('/transfer',{nick:identity.nick,key:identity.key});const c=String(a.code??'');if(!c)throw Error('O servidor não devolveu o código.');notice('Código: '+c+' (10 minutos).');}catch(e){notice(issue(e));}}));
     lobbyParts={players,chat,stake,ready,start,note,again,result};
   }

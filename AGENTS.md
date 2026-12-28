@@ -443,3 +443,9 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - **Site no ar (27/12):** com o OK de Vinicius, `7872c3d` foi para a `main`. Conferido em `teco.fariv.com.br`: cabeçalhos, guarda, redirecionamento do domínio antigo (mantém `?sala=`), carga completa e resposta do `teco-sala`, inclusive a partir de outra rede.
 - **Atenção ao testar no ar:** muitas aberturas seguidas de navegador automático fazem a Vercel responder 403 com `x-vercel-mitigated: challenge` em arquivos soltos, e o jogo mostra "A internet falhou no meio do caminho". Não é a guarda. Fazer poucas aberturas. Se um jogador relatar essa tela, olhar o Firewall da Vercel.
 - **Falta:** iPhone e Xiaomi com esta versão, local e online.
+
+### 2026-12-28 — Claude — voz dentro do jogo (branch `claude/laughing-tesla-c8n5ug`; ainda não publicado)
+- **Vinicius testou o site com a guarda no iPhone e no Xiaomi:** funciona. A música não voltou depois de travar a tela.
+- **Voz:** botões, servidor e guarda prontos; detalhes, testes e ordem de publicação em `reference/online/VOZ-JOGO.md`, "No jogo". A pasta `voz/` (`f012d36`, do Codex) foi juntada sem mudança.
+- **Música:** não foi possível repetir o defeito aqui, então a causa no celular não está confirmada. Três reforços: sem resposta por 15 s, outro worker assume; cada toque confere se a música ficou para trás; se o som diz que está ligado mas o relógio dele não anda, desliga e liga. Conferir no celular.
+- **Testado:** servidor 22/22 (inclui os longos, com `teco-sala` e `teco-voz` juntos no Wrangler local), `voz/` 12/12, navegador 29/29, online com servidor local 1/1, regras e física 107/107. **Falta:** RealtimeKit real e celulares de verdade, depois da publicação.

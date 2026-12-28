@@ -33,15 +33,15 @@ function handsReady(): Plugin {
     buildStart() { for (const grip of ['reto', 'volta', 'curva'] as const) { const work = carving(grip, GRAIN); let next = work.next(); while (!next.done) next = work.next(); this.emitFile({ type: 'asset', name: `mao-${grip}.bin`, source: gzipSync(pack(parcel(grip, next.value)), { level: 9 }) }); } },
   };
 }
-/** Só roda código que saiu deste build e só fala com o próprio site e com o servidor das salas. Entra na página já com a conta de cada script dela. */
+/** Só roda código que saiu deste build e só fala com o próprio site, com o servidor das salas e com a voz da Cloudflare. Entra na página já com a conta de cada script dela. `worker-src blob:` é do SDK de voz, que cria um relógio assim. */
 function guard(): Plugin {
   let sala = '';
   return {
-    name: 'guarda', apply: 'build', configResolved(c) { const u = c.env.VITE_SALA_URL as string | undefined; if (u) { const o = new URL(u).origin; sala = ` ${o} ${o.replace(/^http/, 'ws')}`; } },
+    name: 'guarda', apply: 'build', configResolved(c) { const u = c.env.VITE_SALA_URL as string | undefined; if (u) { const o = new URL(u).origin; sala = ` ${o} ${o.replace(/^http/, 'ws')} https://api.realtime.cloudflare.com wss://api.realtime.cloudflare.com`; } },
     transformIndexHtml: { order: 'post', handler(html) {
       if (/\son\w+=/.test(html.replace(/<script[\s\S]*?<\/script>/g, ''))) throw new Error('Código solto em atributo (onclick=…) não roda com a guarda ligada.');
       const own = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => ` 'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join('');
-      const policy = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'${own}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'${sala}; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'`;
+      const policy = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'${own}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'${sala}; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'`;
       return [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }];
     } },
   };

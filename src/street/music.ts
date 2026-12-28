@@ -1,12 +1,17 @@
 /** A roda tocando num bar lá adiante. Compõe e sintetiza no worker; aqui só enfileira os blocos e abaixa a música na hora do teco. */
-const KEY = 'teco.musica', AHEAD = 6, FADE = 1.2;
-let ac: AudioContext | undefined, out: GainNode, dip: GainNode, worker: Worker | undefined, wanted = true, audible = true, here = true, waiting = false, next = 0, fresh = true, blocks = 0; const last = [0, 0];
+const KEY = 'teco.musica', AHEAD = 6, FADE = 1.2, PATIENCE = 15000;
+let ac: AudioContext | undefined, out: GainNode, dip: GainNode, worker: Worker | undefined, wanted = true, audible = true, here = true, waiting = false, asked = 0, next = 0, fresh = true, blocks = 0; const last = [0, 0];
 try { wanted = localStorage.getItem(KEY) !== '0'; } catch { /* sem armazenamento */ }
 const on = () => wanted && audible && here;
 /** A semente da música é só dela; a partida tem o próprio sorteio, igual para todos. */
 const semente = Math.floor(Math.random() * 2 ** 31);
 /** Pede o próximo bloco só quando falta pouco para acabar o que já está na fila: parada, a música não gasta bateria. */
-function pump() { if (!ac || !worker || waiting || !on() || next - ac.currentTime > AHEAD) return; waiting = true; worker.postMessage({ semente }); }
+function pump() {
+  // celular travado pode levar o worker junto: sem resposta, começa outro, em vez de esperar para sempre
+  if (worker && waiting && on() && performance.now() - asked > PATIENCE) { worker.terminate(); waiting = false; hire(); }
+  if (!ac || !worker || waiting || !on() || next - ac.currentTime > AHEAD) return; waiting = true; asked = performance.now(); worker.postMessage({ semente });
+}
+function hire() { try { const w = worker = new Worker(new URL('./roda/worker.ts', import.meta.url), { type: 'module' }); w.onmessage = e => { if (worker === w) queue(e.data.l, e.data.r); }; w.onerror = e => { e.preventDefault(); w.terminate(); if (worker === w) worker = undefined; }; } catch { worker = undefined; } }
 function queue(l: Float32Array<ArrayBuffer>, r: Float32Array<ArrayBuffer>) {
   waiting = false; if (!ac) return; const n = l.length, buffer = ac.createBuffer(2, n + 1, 24000);
   // cada bloco começa na última amostra do anterior e leva uma de sobra: na troca não fica degrau, mesmo em 44,1 kHz
@@ -19,10 +24,12 @@ function level() { if (!ac) return; const t = ac.currentTime; out.gain.cancelSch
 /** Liga na saída de som do jogo. Sem worker, o jogo segue sem música. */
 export function start(context: AudioContext, target: AudioNode) {
   ac = context; out = ac.createGain(); dip = ac.createGain(); out.gain.value = on() ? 1 : 0; dip.connect(out).connect(target);
-  try { worker = new Worker(new URL('./roda/worker.ts', import.meta.url), { type: 'module' }); worker.onmessage = e => queue(e.data.l, e.data.r); worker.onerror = e => { e.preventDefault(); worker?.terminate(); worker = undefined; }; pump(); } catch { worker = undefined; }
+  hire(); pump();
 }
 /** Recua na hora do teco e volta devagar; armando o dedão, recua só um pouco. */
 export function duck(deep: boolean) { if (!ac) return; const t = ac.currentTime, g = dip.gain; g.cancelScheduledValues(t); g.setTargetAtTime(deep ? .19 : .5, t, deep ? .04 : .22); g.setTargetAtTime(1, t + (deep ? 2.2 : 2.6), deep ? 1.7 : .9); }
+/** Confere se a música não ficou para trás; de graça quando está tudo certo. */
+export const nudge = () => pump();
 export const mute = (silent: boolean) => { audible = !silent; level(); };
 export const away = (hidden: boolean) => { here = !hidden; level(); };
 export const playing = () => wanted;

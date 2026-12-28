@@ -8,8 +8,14 @@ export function wake() {
       noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noise.getChannelData(0); let s = 924; for (let i = 0; i < d.length; i++) { s = (s * 16807) % 2147483647; d[i] = s / 1073741823 - 1; }
       const src = ac.createBufferSource(); src.buffer = noise; src.loop = true; roll = ac.createGain(); roll.gain.value = 0; tone = ac.createBiquadFilter(); tone.type = 'bandpass'; tone.Q.value = .8; src.connect(tone).connect(roll).connect(master); src.start(); music.start(ac, master);
     }
-    if (ac.state !== 'running') void ac.resume().catch(() => {});
+    if (ac.state !== 'running') void ac.resume().then(music.nudge, () => {}); else { music.nudge(); alive(); }
   } catch { /* sem áudio */ }
+}
+let looking = false;
+/** Depois de travar a tela, o iPhone às vezes diz que o som está ligado com o relógio dele parado. Se não andou em meio segundo, desliga e liga. */
+function alive() {
+  if (looking || !ac) return; looking = true; const c = ac, t = c.currentTime;
+  setTimeout(() => { looking = false; if (document.hidden || c.state !== 'running' || c.currentTime !== t) return; void c.suspend().then(() => c.resume()).then(music.nudge, () => {}); }, 500);
 }
 function play(f: number, d: number, g: number, grain = false, end = f) {
   if (!ac || !enabled) return;
@@ -27,6 +33,13 @@ export const glass = (speed: number) => { const k = Math.max(.14, Math.min(1, sp
 export const stone = (speed: number) => { const k = Math.max(.12, Math.min(1, speed / 3)); play(1500, .05, .5 * k, true); play(310, .07, .34 * k, false, 150); play(3300, .035, .12 * k); if (speed > .8) buzz(12); };
 /** Queda na terra batida. */
 export const dirt = (speed: number) => { const k = Math.max(.15, Math.min(1, speed / 6)); play(240, .09, .7 * k, true); play(120, .1, .3 * k, false, 60); };
+/** Mede o volume de uma voz sem tocá-la: serve só para acender o nome de quem fala. */
+export function ear(track: MediaStreamTrack) {
+  if (!ac) return; try {
+    const src = ac.createMediaStreamSource(new MediaStream([track])), meter = ac.createAnalyser(), wave = new Float32Array(meter.fftSize = 512); src.connect(meter);
+    return { level: () => { meter.getFloatTimeDomainData(wave); let sum = 0; for (const v of wave) sum += v * v; return Math.sqrt(sum / wave.length); }, close: () => src.disconnect() };
+  } catch { return; }
+}
 export const goal = (combo: number) => play(1050 + combo * 175, .24, .13);
 export const rolling = (speed: number) => { if (!ac || !roll) return; tone.frequency.value = 150 + speed * 160; roll.gain.setTargetAtTime(Math.min(.14, speed * .06), ac.currentTime, .03); };
 export const toggle = () => { enabled = !enabled; wake(); if (ac) master.gain.value = enabled ? .6 : 0; music.mute(!enabled); return enabled; };

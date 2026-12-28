@@ -13,6 +13,8 @@
     ]
   },
   "migrations":[{"tag":"v1","new_sqlite_classes":["Sala","Portaria"]}],
+  // voz: serviço sem endereço público (pasta voz/); publicar antes desta sala, senão o deploy recusa
+  "services":[{"binding":"VOZ","service":"teco-voz","entrypoint":"Voz"}],
   "ratelimits":[{"name":"FREIO","namespace_id":"7401","simple":{"limit":120,"period":60}}],
   // só os eventos de src/registro.ts; o registro automático de cada pedido fica desligado
   "observability":{"enabled":true,"logs":{"enabled":true,"invocation_logs":false},"traces":{"enabled":false}}
