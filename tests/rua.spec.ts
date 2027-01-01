@@ -249,7 +249,9 @@ test('rua: a roda do bar começa no primeiro toque, recua no teco e tem botão p
   const music = () => page.evaluate(() => (window as unknown as { teco: { music(): { blocks: number; ahead: number; dip: number; level: number; failed: boolean; context?: string } } }).teco.music());
   await page.evaluate(() => (window as unknown as { teco: { turn(): void } }).teco.turn()); expect((await music()).blocks).toBe(0); await expect(button).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#high').tap(); await expect.poll(async () => (await music()).blocks, { timeout: 30_000 }).toBeGreaterThan(1); expect(await music()).toMatchObject({ failed: false, context: 'running' });
-  await flick(page, .5); expect((await music()).dip).toBeLessThan(.45); await expect.poll(async () => (await music()).dip, { timeout: 30_000 }).toBeGreaterThan(.9);
+  // o recuo começa quando a bolinha sai e dura poucos segundos: anota o menor volume, para máquina lenta não olhar cedo nem tarde
+  await page.evaluate(() => { const w = window as unknown as { teco: { music(): { dip: number } }; low: number }; w.low = 1; setInterval(() => { w.low = Math.min(w.low, w.teco.music().dip); }, 50); });
+  await flick(page, .5); await expect.poll(() => page.evaluate(() => (window as unknown as { low: number }).low), { timeout: 15_000 }).toBeLessThan(.3); await expect.poll(async () => (await music()).dip, { timeout: 30_000 }).toBeGreaterThan(.9);
   const background = (hidden: boolean) => page.evaluate(h => { Object.defineProperty(document, 'hidden', { configurable: true, value: h }); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); }, hidden);
   await background(true); await expect.poll(async () => (await music()).level).toBeLessThan(.01); await background(false); await expect.poll(async () => (await music()).level).toBeGreaterThan(.9);
   await button.tap(); await expect(button).toHaveAttribute('aria-pressed', 'false'); await expect.poll(async () => (await music()).level).toBeLessThan(.01); await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'true');

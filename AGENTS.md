@@ -461,5 +461,6 @@ Pedido de Vinicius: "pode fazer as quatro correções e depois os três efeitos"
 - **Efeitos** (`fx-keys.ts`), só imagem, com chave própria: `cor` (sombra mais fria, terra menos laranja, folha e vidro com mais cor), `rastro` (fita com a cor da bolinha acima de 90 cm/s, `Trail` em `fx.ts`), `fachos` (seis fachos de sol atrás do meio-fio, numa só chamada de desenho, `sunShafts`). Para comparar: `?fx=sol,caustica,poeira,nevoa` é a imagem de antes.
 - O rastro é uma fita separada; a bolinha em si não é esticada, porque o vidro é traçado como esfera e deformaria.
 - Os fachos usam uma mistura que não estoura o céu (soma simples deixava tudo branco). Aparecem com o celular em pé; deitado e agachado o fundo quase não entra na tela.
+- **Testado:** servidor 26/26 (com os longos), `voz/` 12/12, regras e física 109/109, navegador 31/31, online com servidor local 2/2 (inclui duas abas reais). O teste da música olhava o volume antes de a bolinha sair; agora anota o menor volume. Custo dos efeitos sem placa de vídeo: menos de 1% por quadro.
 - **Não medido:** peso em celular real. Se travar, desligar primeiro `fachos`.
 - Ordem para publicar, só com o ok de Vinicius: voz → servidor → site.
