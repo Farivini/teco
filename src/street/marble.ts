@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { DAPPLE, SKY, shared } from './light.ts';
+import { on } from './fx-keys.ts';
+/** Com a cor nova, a cena baixa o tom e o vidro sobe o dele. */
+const VIVID = on('cor') ? 'gl_FragColor.rgb=max(vec3(0.),mix(vec3(dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722))),gl_FragColor.rgb,1.28));' : '';
 
 /** Cada desenho muda a forma, e não só a cor: dá para distinguir em tela pequena e sem ver cor. */
 const KINDS = ['fita', 'lisa', 'olho', 'estrela', 'cafe', 'trancada', 'leite', 'aco', 'boitata', 'boca', 'trovoada'] as const;
@@ -90,6 +93,7 @@ export function createMarble(look: Glass) {
         color*=mix(.45,1.,smoothstep(-1.,-.45,N.y));
         gl_FragColor=vec4(color,1.);
         #endif
+        ${VIVID}
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -100,5 +104,5 @@ export function createMarble(look: Glass) {
     material.uniforms.radius.value = mesh.scale.x; material.uniforms.center.value.setFromMatrixPosition(mesh.matrixWorld); mesh.getWorldQuaternion(q).multiply(tilt).invert();
     material.uniforms.spin.value.setFromMatrix4(m.makeRotationFromQuaternion(q)); material.uniformsNeedUpdate = true;
   };
-  return { mesh, glow: new THREE.Color(look.tint).multiplyScalar(look.glow) };
+  return { mesh, tint: new THREE.Color(look.clear > .6 ? look.tint : look.ribbon), glow: new THREE.Color(look.tint).multiplyScalar(look.glow) };
 }

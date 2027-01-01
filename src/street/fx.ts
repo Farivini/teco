@@ -13,10 +13,11 @@ export const LOOK = on('sol')
 /**
  * Curva Khronos Neutral, que não torce o laranja para o rosa como a ACES, com a cor um pouco contida antes dela (sem isso a
  * pele e a terra ficam cor de telha) e meio-tom separado: sombra puxada para o frio, sol para o dourado. O Three.js reserva `CustomToneMapping` para trocar a curva.
+ Com `cor`, a sombra esfria mais.
  */
 if (on('sol')) THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }',
   `vec3 CustomToneMapping(vec3 color){float l=dot(color,vec3(.2126,.7152,.0722));
-   return NeutralToneMapping(mix(vec3(l),color,.84)*mix(vec3(.99,1.01,1.03),vec3(1.02,1.02,.89),smoothstep(.0,.45,l)));}`);
+   return NeutralToneMapping(mix(vec3(l),color,.84)*${on('cor') ? 'mix(vec3(.91,1.02,1.08),vec3(1.02,1.,.94),smoothstep(.0,.38,l))' : 'mix(vec3(.99,1.01,1.03),vec3(1.02,1.02,.89),smoothstep(.0,.45,l))'});}`);
 
 /** Retalho do chão, em raios da bolinha, coberto pela mancha de luz: ao longo do sol e de través. */
 const SPOT = { from: -.5, to: 3.1, half: 1.3 }, PEAK = 9;
@@ -111,4 +112,62 @@ export class Dust {
     });
     this.geometry.getAttribute('at').needsUpdate = this.geometry.getAttribute('kind').needsUpdate = true; this.mesh.visible = alive; return true;
   }
+}
+
+/**
+ * Rastro da bolinha rápida: uma fita de frente para a câmera pelos últimos centésimos do caminho desenhado, com a cor do vidro
+ * e um risco de luz no meio. Só desenho: lê a posição que já ia para a tela.
+ */
+export class Trail {
+  static readonly BALLS = 6; static readonly KNOTS = 9; static readonly SPAN = .07;
+  readonly mesh: THREE.Mesh;
+  private at: THREE.BufferAttribute; private way: THREE.BufferAttribute; private look: THREE.BufferAttribute; private tone: THREE.BufferAttribute;
+  private paths = new Map<number, { p: THREE.Vector3; t: number }[]>(); private used = 0; private clock = 0;
+  constructor() {
+    const { BALLS, KNOTS } = Trail, n = BALLS * KNOTS * 2, g = new THREE.BufferGeometry(), index: number[] = [], make = (size: number) => new THREE.BufferAttribute(new Float32Array(n * size), size).setUsage(THREE.DynamicDrawUsage);
+    for (let b = 0; b < BALLS; b++) for (let k = 0; k < KNOTS - 1; k++) { const i = (b * KNOTS + k) * 2; index.push(i, i + 1, i + 2, i + 2, i + 1, i + 3); }
+    g.setAttribute('position', this.at = make(3)); g.setAttribute('way', this.way = make(3)); g.setAttribute('look', this.look = make(4)); g.setAttribute('tone', this.tone = make(3)); g.setIndex(index);
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      // look: lado (-1 ou 1), quanto falta para o fim da fita, raio e força
+      vertexShader: `attribute vec3 way;attribute vec4 look;attribute vec3 tone;varying vec4 k;varying vec3 c;void main(){k=look;c=tone;vec3 eye=cameraPosition-position,s=cross(way,eye);float l=length(s);
+        vec3 p=position+(l>1e-4?s/l:vec3(0.))*look.x*look.z*(.25+.72*look.y);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      fragmentShader: `varying vec4 k;varying vec3 c;void main(){float side=1.-k.x*k.x,fade=k.y*k.y*smoothstep(1.,.80,k.y)*k.w,a=.50*side*fade,core=pow(side,7.)*fade;
+        gl_FragColor=vec4(c*1.25+vec3(1.,.92,.78)*core*.40/max(a,.02),1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        gl_FragColor=vec4(gl_FragColor.rgb*a,a);}`,
+    })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; this.mesh.visible = false;
+  }
+  clear() { this.paths.clear(); this.mesh.visible = false; }
+  /** Chamar uma vez por quadro, antes das bolinhas dele. */
+  begin(dt: number) { this.clock += dt; this.used = 0; }
+  watch(id: number, p: THREE.Vector3, r: number, color: THREE.Color) {
+    const { BALLS, KNOTS, SPAN } = Trail, now = this.clock; let path = this.paths.get(id); if (!path) this.paths.set(id, path = []);
+    path.unshift({ p: p.clone(), t: now }); while (path.length > 2 && path[path.length - 2].t < now - SPAN) path.pop(); if (path.length < 2 || this.used >= BALLS) return;
+    const a = path[0], b = path[1], v = a.p.distanceTo(b.p) / Math.max(1e-3, a.t - b.t), power = THREE.MathUtils.smoothstep(v, 90, 420); if (power <= 0) return;
+    // nós em tempos iguais, para a fita não depender de quantos quadros o celular faz
+    let at = 0; const base = this.used++ * KNOTS, q = new THREE.Vector3(), way = new THREE.Vector3(), grey = Math.min(color.r, color.g, color.b) * .7, luma = Math.max(.12, Math.max(color.r, color.g, color.b) - grey), ink = [color.r, color.g, color.b].map(v => (v - grey) / luma * .7);
+    for (let k = 0; k < KNOTS; k++) {
+      const t = Math.max(path[path.length - 1].t, now - SPAN * k / (KNOTS - 1)); while (at < path.length - 2 && path[at + 1].t > t) at++; const x = path[at], y = path[at + 1];
+      q.lerpVectors(x.p, y.p, THREE.MathUtils.clamp((x.t - t) / Math.max(1e-4, x.t - y.t), 0, 1)); if (x.p.distanceToSquared(y.p) > 1e-6) way.subVectors(x.p, y.p).normalize();
+      for (let s = 0; s < 2; s++) { const i = (base + k) * 2 + s; this.at.setXYZ(i, q.x, q.y, q.z); this.way.setXYZ(i, way.x, way.y, way.z); this.look.setXYZW(i, s * 2 - 1, 1 - k / (KNOTS - 1), r, power); this.tone.setXYZ(i, ink[0], ink[1], ink[2]); }
+    }
+  }
+  end() { this.mesh.visible = this.used > 0; if (!this.used) return; this.mesh.geometry.setDrawRange(0, this.used * (Trail.KNOTS - 1) * 6); for (const a of [this.at, this.way, this.look, this.tone]) a.needsUpdate = true; }
+}
+
+/** Fachos de sol que passam pela copa, ao fundo: [x, z, largura, altura, força], em cm. Parados, numa só chamada de desenho. */
+const SHAFTS = [[-95, -560, 20, 330, .7], [-40, -610, 34, 360, 1], [35, -540, 16, 330, .8], [95, -600, 40, 380, 1], [165, -560, 18, 340, .8], [235, -620, 36, 380, .9]] as const;
+export function sunShafts() {
+  const g = quads(SHAFTS.length); g.setAttribute('at', new THREE.InstancedBufferAttribute(new Float32Array(SHAFTS.flatMap(([x, z, w, h]) => [x, z, w, h])), 4)); g.setAttribute('force', new THREE.InstancedBufferAttribute(new Float32Array(SHAFTS.map(s => s[4])), 1));
+  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...shared },
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor, // clareia o tronco e o muro sem estourar o céu
+    vertexShader: `attribute vec4 at;attribute float force;uniform vec3 sunDir;varying vec2 q;varying vec2 w;varying float f;void main(){q=vec2(position.x,position.y*.5+.5);
+      vec3 p=vec3(at.x,0.,at.y)+sunDir*(q.y*at.w/sunDir.y),s=normalize(cross(sunDir,cameraPosition-p));p+=s*position.x*at.z*mix(1.,.55,q.y);w=vec2(position.x*at.z+at.x*3.,p.y);
+      f=force*smoothstep(150.,420.,distance(cameraPosition.xz,at.xy));gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+    fragmentShader: `varying vec2 q;varying vec2 w;varying float f;uniform sampler2D tNoise;void main(){float e=1.-q.x*q.x,n=texture2D(tNoise,vec2(w.x*.006,w.y*.0006)).r,dust=texture2D(tNoise,w*.0035).b;
+      float a=e*e*smoothstep(.0,.22,q.y)*smoothstep(1.,.45,q.y)*(.45+1.1*n)*(.75+.5*dust)*f;gl_FragColor=vec4(vec3(1.,.76,.46)*a*.42,1.);}`,
+  })); mesh.frustumCulled = false; mesh.renderOrder = 2; return mesh;
 }

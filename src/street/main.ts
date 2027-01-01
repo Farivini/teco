@@ -21,7 +21,7 @@ import { GRIP, STAND, prepare, TICK, type Round, EFFECT, type Effect } from './r
 import { calm, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
 import * as music from './music.ts';
-import { causticMap, Dust, LOOK } from './fx.ts';
+import { causticMap, Dust, LOOK, sunShafts, Trail } from './fx.ts';
 import { on } from './fx-keys.ts';
 import { createSpectatorLabels } from './spectator.ts';
 import { createWatchCamera } from './watch.ts';
@@ -68,6 +68,7 @@ async function run() {
   done('ground'); await nextFrame();
   scene.add(createGround(), createScenery(coarse));
   const dust = on('poeira') ? new Dust() : null; if (dust) scene.add(dust.mesh);
+  const trail = on('rastro') ? new Trail() : null; if (trail) scene.add(trail.mesh); if (on('fachos')) scene.add(sunShafts());
   done('street'); await nextFrame();
   const skin = { fillDir: { value: new THREE.Vector3(-.50, .74, .45).normalize() }, armAxis: { value: ARM_AXIS }, wristAt: { value: WRIST_AT }, fillPower: { value: .25 } };
   const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), grain, false);
@@ -377,13 +378,13 @@ async function run() {
     balls.forEach(m => m.mesh.visible = false);
     if (round) {
       // Na mão ela tem o tamanho da pegada; em voo chega ao tamanho de jogo, igual ao das burquinhas comuns.
-      const grown = clamp((now - since) / 160), live = round;
+      const grown = clamp((now - since) / 160), live = round; if (phase === 'fly') trail?.begin(dt); else trail?.clear();
       match.ids.forEach((id, body) => {
         const { mesh } = balls[id], p = live.position(body), q = live.bodies[body].rotation(); mesh.visible = true; mesh.position.set(p.x, p.y, p.z); mesh.quaternion.set(q.x, q.y, q.z, q.w).multiply(spin[id]);
-        if (phase === 'fly') dust?.watch(id, mesh.position, live.radii[body], height(p.x, p.z), dt);
+        if (phase === 'fly') { dust?.watch(id, mesh.position, live.radii[body], height(p.x, p.z), dt); trail?.watch(id, mesh.position, live.radii[body], balls[id].tint); }
         mesh.scale.setScalar(body || phase !== 'fly' ? live.radii[body] : shooterRadius + (live.radii[0] - shooterRadius) * grown);
-      });
-    } else {
+      }); if (phase === 'fly') trail?.end();
+    } else { trail?.clear();
       const ground = (id: number, x: number, z: number, r: number) => { const { mesh } = balls[id]; mesh.visible = true; mesh.position.set(x, height(x, z) + r, z); mesh.scale.setScalar(r); };
       for (const m of match.inRing) ground(match.players + m.id, m.x, m.z, m.radius);
       const held = aiming || phase === 'return'; match.rest.forEach((s, p) => { if (s && !(held && p === match.who)) ground(p, s.x, s.z, match.shooter(p).body.radius); });

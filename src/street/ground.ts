@@ -88,7 +88,7 @@ export function createGround() {
         float hold=(gLit-.66)*.70+(s1.b-.27)*1.3+(textureGrad(tNoise,g/6.1,gx/6.1,gy/6.1).b-.5)*1.0+(n2.b-.5)*.5;
         gChalk=smoothstep(.38,.72,body*(.44+.42*n2.r)+hold*(.45+.75*body))*smoothstep(0.,.12,body)+.50*dust*smoothstep(.10,.42,hold);gChalk=min(gChalk,1.);}
       dirt=mix(dirt,vec3(.80,.735,.66)*(.80+.55*s1.b),gChalk*.92);
-      diffuseColor.rgb=dirt;`,
+      ${on('cor') ? 'dirt=mix(vec3(dot(dirt,vec3(.2126,.7152,.0722))),dirt,.80)*vec3(1.,1.02,1.03);' : ''}diffuseColor.rgb=dirt;`,
     rough: 'roughnessFactor=mix(mix(.96,.78,s1.b),.95,far);',
     normal: 'normal=normalize((viewMatrix*vec4(normalize(vec3(-gGrad.x*1.7+vRestN.x/vRestN.y*2.1,1.,-gGrad.y*1.7+vRestN.z/vRestN.y*2.1)),0.)).xyz);',
     sun: 'dappleAt(vPos)*marbleSun(vPos)*curbSun(vPos)*mix(.42,1.12,gLit)',

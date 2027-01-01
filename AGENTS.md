@@ -451,3 +451,15 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - **Testado:** servidor 22/22 (inclui os longos, com `teco-sala` e `teco-voz` juntos no Wrangler local), `voz/` 12/12, navegador 29/29, online com servidor local 1/1, regras e física 107/107. **Falta:** RealtimeKit real e celulares de verdade, depois da publicação.
 - **Servidores no ar (28/12):** Codex publicou `teco-voz` e o `teco-sala` com voz, a partir de `41cd687`. Claude conferiu: os dois idênticos ao build local, oficial 204, localhost e domínio antigo 403, `teco-voz` e o piloto sem página pública. Segundo o Codex, passes reais do RealtimeKit funcionaram.
 - **Site com voz:** Vinicius autorizou levar esta branch para a `main` em 28/12. Falta ouvir áudio de verdade no jogo entre dois celulares.
+
+### 2027-01-01 — Claude — quatro correções e três efeitos (branch `claude/laughing-tesla-c8n5ug`; ainda não publicado)
+Pedido de Vinicius: "pode fazer as quatro correções e depois os três efeitos". Nada foi para a `main` nem para a Cloudflare.
+- **Microfone** (`voz.ts`): sair da tela enquanto o microfone ainda abria deixava ele aberto. Agora quem termina de abrir confere se a pessoa saiu e desliga; se não conseguir desligar, a chamada cai.
+- **Duas abas** (`online.ts`): a mesma sala em duas abas ficava uma derrubando a outra. Agora vale a última, e a outra mostra "Jogo aberto em outro lugar" com "Jogar aqui". Funciona com o servidor que já está no ar.
+- **Conexão insistente** (`server/src/sala.ts`): o limite de ritmo vem antes de ler a mensagem. Cada recusa soma um ponto, que some em 5 s; com 30 pontos o servidor desliga (código 1008) e anota `conexao-cortada`, sem nick nem sala.
+- **Revanche** (`server/src/sala.ts`): só o dono, e só depois do fim. Estas duas dependem de o Codex publicar o `teco-sala`.
+- **Efeitos** (`fx-keys.ts`), só imagem, com chave própria: `cor` (sombra mais fria, terra menos laranja, folha e vidro com mais cor), `rastro` (fita com a cor da bolinha acima de 90 cm/s, `Trail` em `fx.ts`), `fachos` (seis fachos de sol atrás do meio-fio, numa só chamada de desenho, `sunShafts`). Para comparar: `?fx=sol,caustica,poeira,nevoa` é a imagem de antes.
+- O rastro é uma fita separada; a bolinha em si não é esticada, porque o vidro é traçado como esfera e deformaria.
+- Os fachos usam uma mistura que não estoura o céu (soma simples deixava tudo branco). Aparecem com o celular em pé; deitado e agachado o fundo quase não entra na tela.
+- **Não medido:** peso em celular real. Se travar, desligar primeiro `fachos`.
+- Ordem para publicar, só com o ok de Vinicius: voz → servidor → site.

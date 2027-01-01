@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch, shared } from './light.ts';
+import { on } from './fx-keys.ts';
 import { EYE, groundAt, PITCH, rayAt, FOCAL } from './view.ts';
 import { blob, bone, polygonize } from './sdf.ts';
 import { ARENA, CURB, curbPath, height, STONES, TOWN, STONE_SCALE, stoneShape } from './field.ts';
@@ -71,7 +72,7 @@ function leafMaterial() {
         c+=deep*vec3(3.6,2.7,1.6)*max(0.,l)*open*1.25;c+=glow*vec3(1.5,1.15,.72)*max(0.,-l+.20)*open*1.45;
         vec3 H=normalize(V+sunDir);c+=vec3(1.,.86,.62)*pow(max(0.,dot(N,H)),30.)*.32*open;
         float vein=smoothstep(.09,.0,abs(vR.z));c=mix(c,c*1.55+.01,vein*.5);c*=mix(.16,.92,vC.b*vC.b);
-        float d=length(cameraPosition-vP);c=mix(c,vec3(1.02,.76,.46),1.-exp(-max(0.,d-${200 * TOWN}.)/${3400 * TOWN}.));
+        ${on('cor') ? 'c*=vec3(.86,1.14,.92);' : ''}float d=length(cameraPosition-vP);c=mix(c,vec3(1.02,.76,.46),1.-exp(-max(0.,d-${200 * TOWN}.)/${3400 * TOWN}.));
         gl_FragColor=vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
