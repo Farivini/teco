@@ -452,8 +452,8 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - **Servidores no ar (28/12):** Codex publicou `teco-voz` e o `teco-sala` com voz, a partir de `41cd687`. Claude conferiu: os dois idênticos ao build local, oficial 204, localhost e domínio antigo 403, `teco-voz` e o piloto sem página pública. Segundo o Codex, passes reais do RealtimeKit funcionaram.
 - **Site com voz:** Vinicius autorizou levar esta branch para a `main` em 28/12. Falta ouvir áudio de verdade no jogo entre dois celulares.
 
-### 2027-01-01 — Claude — quatro correções e três efeitos (branch `claude/laughing-tesla-c8n5ug`; ainda não publicado)
-Pedido de Vinicius: "pode fazer as quatro correções e depois os três efeitos". Nada foi para a `main` nem para a Cloudflare.
+### 2027-01-01 — Claude — quatro correções e três efeitos (site na `main`; servidor ainda não publicado)
+Pedido de Vinicius: "pode fazer as quatro correções e depois os três efeitos". Depois de testar no celular, autorizou a `main`: `42de740` no ar em 01/01. O `teco-sala` novo ainda espera o Codex.
 - **Microfone** (`voz.ts`): sair da tela enquanto o microfone ainda abria deixava ele aberto. Agora quem termina de abrir confere se a pessoa saiu e desliga; se não conseguir desligar, a chamada cai.
 - **Duas abas** (`online.ts`): a mesma sala em duas abas ficava uma derrubando a outra. Agora vale a última, e a outra mostra "Jogo aberto em outro lugar" com "Jogar aqui". Funciona com o servidor que já está no ar.
 - **Conexão insistente** (`server/src/sala.ts`): o limite de ritmo vem antes de ler a mensagem. Cada recusa soma um ponto, que some em 5 s; com 30 pontos o servidor desliga (código 1008) e anota `conexao-cortada`, sem nick nem sala.
@@ -464,3 +464,4 @@ Pedido de Vinicius: "pode fazer as quatro correções e depois os três efeitos"
 - **Testado:** servidor 26/26 (com os longos), `voz/` 12/12, regras e física 109/109, navegador 31/31, online com servidor local 2/2 (inclui duas abas reais). O teste da música olhava o volume antes de a bolinha sair; agora anota o menor volume. Custo dos efeitos sem placa de vídeo: menos de 1% por quadro.
 - **Não medido:** peso em celular real. Se travar, desligar primeiro `fachos`.
 - Ordem para publicar, só com o ok de Vinicius: voz → servidor → site.
+- **Em estudo, sem código:** skins para a mão (agente) e a música do mapa de favela do CS que Vinicius lembra (agente). Música de terceiros só com autorização.
