@@ -452,8 +452,8 @@ Quatro agentes estudaram e propuseram. Vinicius aprovou o plano em 25/12; ver a 
 - **Servidores no ar (28/12):** Codex publicou `teco-voz` e o `teco-sala` com voz, a partir de `41cd687`. Claude conferiu: os dois idênticos ao build local, oficial 204, localhost e domínio antigo 403, `teco-voz` e o piloto sem página pública. Segundo o Codex, passes reais do RealtimeKit funcionaram.
 - **Site com voz:** Vinicius autorizou levar esta branch para a `main` em 28/12. Falta ouvir áudio de verdade no jogo entre dois celulares.
 
-### 2027-01-01 — Claude — quatro correções e três efeitos (site na `main`; servidor ainda não publicado)
-Pedido de Vinicius: "pode fazer as quatro correções e depois os três efeitos". Depois de testar no celular, autorizou a `main`: `42de740` no ar em 01/01. O `teco-sala` novo ainda espera o Codex.
+### 2027-01-01 — Claude — quatro correções e três efeitos (publicado)
+Pedido de Vinicius: "pode fazer as quatro correções e depois os três efeitos". Depois de testar no celular, autorizou a `main`: `42de740` no ar em 01/01. Codex publicou o `teco-sala` a partir do mesmo commit (versão `db99aeca`, anterior `025f3a16`), sem tocar no `teco-voz`.
 - **Microfone** (`voz.ts`): sair da tela enquanto o microfone ainda abria deixava ele aberto. Agora quem termina de abrir confere se a pessoa saiu e desliga; se não conseguir desligar, a chamada cai.
 - **Duas abas** (`online.ts`): a mesma sala em duas abas ficava uma derrubando a outra. Agora vale a última, e a outra mostra "Jogo aberto em outro lugar" com "Jogar aqui". Funciona com o servidor que já está no ar.
 - **Conexão insistente** (`server/src/sala.ts`): o limite de ritmo vem antes de ler a mensagem. Cada recusa soma um ponto, que some em 5 s; com 30 pontos o servidor desliga (código 1008) e anota `conexao-cortada`, sem nick nem sala.
@@ -465,3 +465,4 @@ Pedido de Vinicius: "pode fazer as quatro correções e depois os três efeitos"
 - **Não medido:** peso em celular real. Se travar, desligar primeiro `fachos`.
 - Ordem para publicar, só com o ok de Vinicius: voz → servidor → site.
 - **Em estudo, sem código:** skins para a mão (agente) e a música do mapa de favela do CS que Vinicius lembra (agente). Música de terceiros só com autorização.
+- **Estudos entregues:** a música é o "Rap dos Terceiro" do cs_rio; não usar (autoria desconhecida e letra de facção). Proposta: funk original por código, ao longe. Mão: palma para cima, pulso fora da tela deitado e mão dos outros invisível no online; ordem sugerida é tom de pele (grátis), terra/manga/giz, unha, guache. Esperando respostas de Vinicius.
