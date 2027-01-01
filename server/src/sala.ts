@@ -19,10 +19,12 @@ type Member = { id:string; nick:string; keyHash:string; shooter:string; bag:numb
 type Vote = { id:string; snapshot:Snapshot; summary:string };
 type Pending = { seq:number; player:number; shot?:Shot; fact?:Fact; at:number; fallback:number; votes:Vote[]; accepted?:Vote; seen:string[]; openAt?:number };
 type State = { code:string; version:string; phase:'lobby'|'play'|'end'; owner:string; creatorNick:string; creatorSeen:boolean; players:Member[]; spectators:Member[]; chat:{nick:string;text:string;at:number}[]; stake:number; activeAt:number; matchId?:string; seed?:number; snapshot?:Snapshot; seq:number; turn:number; deadline?:number; gameDeadline?:number; friendly:boolean; pending?:Pending; correction:number; finishing?:boolean; voice?:VoiceSeat[] };
-type Session = { id?:string; at:number; tokens:number; chatAt:number; chatBurst:number; helloUntil:number; client?:string };
+type Session = { id?:string; at:number; tokens:number; chatAt:number; chatBurst:number; helloUntil:number; client?:string; strikes?:number };
 const HOUR=3600000, TTL=24*HOUR, TURN=60000, GAME=600000, FALLBACK=6000, SHOW=4000;
 /** Voz: quanto a sala espera quem caiu, quanto espera o serviço, e pedidos de entrada por pessoa (6 de uma vez, depois um a cada 20 s). */
 const VOICE_GRACE=20000, VOICE_WAIT=30000, CALLS=6, CALL_EVERY=20000;
+/** Mensagem acima do ritmo leva aviso e soma um; some um a cada 5 s. Quem chega a 30 está insistindo, e a conexão é cortada. */
+const STRIKES=30, FORGIVE=5000;
 const MAX_MESSAGE=131072;
 const finite=(v:unknown): v is number => typeof v==='number'&&Number.isFinite(v);
 const int=(v:unknown,lo:number,hi:number): v is number => finite(v)&&Number.isInteger(v)&&v>=lo&&v<=hi;
@@ -102,11 +104,14 @@ export class Sala {
   async webSocketMessage(ws:WebSocket,data:string|ArrayBuffer){
     await this.serial(async()=>{
       try{
+        const a=this.session(ws),now=Date.now();if(!a||ws.readyState!==1)return; // o que ainda chegar de uma conexão cortada é ignorado
+        a.tokens=Math.min(12,a.tokens+(now-a.at)/200);a.strikes=Math.max(0,(a.strikes??0)-(now-a.at)/FORGIVE);a.at=now;
+        if(a.tokens<1){
+          a.strikes++;ws.serializeAttachment(a);if(a.strikes<STRIKES){this.fail(ws,'Devagar com as mensagens.');return;}
+          anota('conexao-cortada');ws.close(1008,'insistiu');await this.disconnected(ws);return;
+        }
+        a.tokens--;ws.serializeAttachment(a);
         if(!this.state||typeof data!=='string'||data.length>MAX_MESSAGE||new TextEncoder().encode(data).byteLength>MAX_MESSAGE){this.fail(ws,'Mensagem inválida.');return;}
-        const a=this.session(ws),now=Date.now();if(!a)return;
-        a.tokens=Math.min(12,a.tokens+(now-a.at)/200);a.at=now;
-        if(a.tokens<1){ws.serializeAttachment(a);this.fail(ws,'Devagar com as mensagens.');return;}a.tokens--;
-        ws.serializeAttachment(a);
         let msg:any;try{msg=JSON.parse(data);}catch{this.fail(ws,'Mensagem inválida.');return;}
         if(!record(msg)||typeof msg.type!=='string'){this.fail(ws,'Mensagem inválida.');return;}
         await this.expire(now);
@@ -170,7 +175,7 @@ export class Sala {
       if(msg.type==='stake'&&owner&&int(msg.stake,1,7)){
         s.stake=Math.min(msg.stake,this.maxStake());s.players.forEach(p=>p.ready=false);this.stateAll();return;
       }
-      if(msg.type==='again'){
+      if(msg.type==='again'&&owner&&s.phase==='end'){
         s.phase='lobby';s.snapshot=undefined;s.pending=undefined;s.seq=0;s.turn=0;this.promote();s.players.forEach(p=>p.ready=false);this.stateAll();return;
       }
       if(msg.type==='start'&&owner){

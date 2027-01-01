@@ -20,7 +20,7 @@ export function createVoice(send: (message: object) => boolean) {
   mic.onclick = () => void tap(); people.onclick = () => { panel.replaceChildren(view, shut); sheet.hidden = false; note.hidden = true; render(); };
 
   let room: Room | undefined, me = '', phase: 'off' | 'entering' | 'in' = 'off', meeting: Meeting | undefined, run = 0, tries = 0, since = 0;
-  let timer = 0, renewal = 0, meter = 0, noteTimer = 0, waiting = false, renewing = false, keepMic = false, busy = false, sdk: Promise<typeof import('./voz-sdk.ts')> | undefined;
+  let timer = 0, renewal = 0, meter = 0, noteTimer = 0, waiting = false, renewing = false, keepMic = false, busy = false, exits = 0, sdk: Promise<typeof import('./voz-sdk.ts')> | undefined;
   const muted = new Set<string>(), heard = new Map<string, Heard>(), ears = new Map<string, Ear>(), spoke = new Map<string, number>();
   const available = () => !!room?.voice && room.players.some(p => p.id === me), seated = () => !!room?.voice?.some(v => v.id === me);
   /** Para a Cloudflare a pessoa é só "Jogador 3"; quem sabe o nick é a sala. */
@@ -31,12 +31,14 @@ export function createVoice(send: (message: object) => boolean) {
 
   async function tap() {
     sound.wake(); if (phase === 'off') { enter(); return; }
-    if (phase !== 'in' || !meeting || busy) return; const m = meeting, on = m.self.audioEnabled; busy = true; render();
-    const opened = on ? undefined : m.self.enableAudio(); void opened?.then(() => { if (meeting !== m) hang(m); }, () => {}); // liberou tarde demais: não deixa o microfone aberto numa chamada que já acabou
-    try { if (on) await m.self.disableAudio(); else await late(opened!, 60000); if (meeting === m) say(m.self.audioEnabled ? 'Microfone ligado. Todos na voz ouvem você.' : on ? 'Microfone desligado.' : refused); }
+    if (phase !== 'in' || !meeting || busy) return; const m = meeting, on = m.self.audioEnabled, left = exits; busy = true; render();
+    const opened = on ? undefined : openMic(m);
+    try { if (on) await m.self.disableAudio(); else await late(opened!, 60000); if (meeting === m) { if (m.self.audioEnabled) say('Microfone ligado. Todos na voz ouvem você.'); else if (on) say('Microfone desligado.'); else if (left === exits) say(refused); } }
     catch { if (meeting === m) say(refused); }
     busy = false; keepMic = renewing && m.self.audioEnabled; if (document.hidden) hush(); render();
   }
+  /** O celular pode levar um tempo para abrir o microfone. Se nesse meio a chamada acabou, ou a pessoa saiu da tela, ele não fica aberto. */
+  async function openMic(m: Meeting) { const left = exits; await m.self.enableAudio(); if (meeting !== m) hang(m); else if (left !== exits || document.hidden) await shutMic(m); }
   const refused = 'O celular não liberou o microfone. Libere nas permissões do site e toque de novo.';
   function enter() {
     if (!available()) return;
@@ -57,7 +59,7 @@ export function createVoice(send: (message: object) => boolean) {
     else if (m.motivo === 'teto') { stop(); say('A voz já usou a cota grátis deste mês. A partida continua normal.'); } else retry();
   }
   async function join(token: string, dura: number) {
-    const again = renewing, open = keepMic; drop(); renewing = keepMic = false; const own = ++run; let next: Meeting | undefined;
+    const again = renewing, open = keepMic, left = exits; drop(); renewing = keepMic = false; const own = ++run; let next: Meeting | undefined;
     const opening = (async () => (await load()).open(token, tries % 2 === 0))();
     try {
       next = await late(opening, JOIN); if (own !== run) { hang(next); return; }
@@ -65,7 +67,7 @@ export function createVoice(send: (message: object) => boolean) {
       m.self.on('audioUpdate', render); for (const e of ['participantJoined', 'participantLeft', 'audioUpdate']) m.participants.joined.on(e, render);
       await late(m.join(), JOIN); if (own !== run) { hang(m); return; }
       if (m.self.audioEnabled) await m.self.disableAudio();
-      if (open && !document.hidden) await m.self.enableAudio().catch(() => {}); if (own !== run) { hang(m); return; }
+      if (open && left === exits && !document.hidden) await openMic(m).catch(() => {}); if (own !== run) { hang(m); return; }
       phase = 'in'; since = performance.now(); renewal = window.setTimeout(renew, Math.max(60000, dura - EARLY)); meter = window.setInterval(listen, 150);
       if (again) render(); else say('Você está ouvindo. Toque no microfone para falar.');
     } catch { if (own === run) { if (meeting) drop(); else if (next) hang(next); else opening.then(hang, () => {}); retry(); } }
@@ -79,7 +81,11 @@ export function createVoice(send: (message: object) => boolean) {
   }
   function stop() { const was = phase !== 'off'; phase = 'off'; clearTimeout(timer); waiting = renewing = keepMic = false; drop(); if (was) send({ type: 'voice', on: false }); render(); }
   /** Saiu da tela com o microfone aberto: desliga, para ninguém ser ouvido sem saber. */
-  function hush() { keepMic = false; const m = meeting; if (m?.self.audioEnabled) m.self.disableAudio().then(() => { if (meeting === m) say('O microfone desligou quando você saiu do jogo. Toque nele para voltar a falar.'); }, () => {}); }
+  function hush() { exits++; keepMic = false; if (meeting?.self.audioEnabled) void shutMic(meeting); }
+  async function shutMic(m: Meeting) {
+    try { await m.self.disableAudio(); } catch { if (meeting === m && m.self.audioEnabled) fell(); return; } // não desligou: sai da chamada e volta sem microfone
+    if (meeting === m) say('O microfone desligou quando você saiu do jogo. Toque nele para voltar a falar.');
+  }
 
   function play(h: Heard) { if (h.el.muted || !h.el.paused) return; h.el.play().then(() => { h.blocked = false; }, () => { h.blocked = true; }).then(() => { unlock.hidden = ![...heard.values()].some(x => x.blocked && !x.el.muted); }); }
   const replay = () => heard.forEach(play), silence = (h: Heard) => { h.el.pause(); h.el.srcObject = null; h.el.remove(); };

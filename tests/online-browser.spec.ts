@@ -55,3 +55,16 @@ test('online: sala por link, chat texto, cinco lugares, teco e revanche', async(
     expect(errors).toEqual([]);
   }finally{for(const s of sockets)s.terminate();await a.close();await b.close();}
 });
+
+test('online: a mesma sala em duas abas fica na última, sem uma derrubar a outra', async({browser})=>{
+  test.skip(!enabled,'Execute com servidor local e VITE_SALA_URL.');test.setTimeout(180000);
+  const home=await browser.newContext({viewport:{width:393,height:852},hasTouch:true,isMobile:true}),a=await home.newPage();
+  // conta quantas conexões cada aba abriu
+  await home.addInitScript(()=>{const W=WebSocket;(window as any).opened=0;(window as any).WebSocket=class extends W{constructor(u:string|URL){super(u);(window as any).opened++;}};});
+  const opened=()=>Promise.all([a,b].map(p=>p.evaluate(()=>(window as any).opened as number)));
+  await a.goto('/rua.html');await expect(a.locator('#loading')).toHaveAttribute('data-result','ok',{timeout:60000});await a.locator('#create-room').tap();await a.getByRole('textbox',{name:'Nick',exact:true}).fill('D'+Date.now().toString(36).slice(-5));await a.getByRole('button',{name:'Continuar',exact:true}).tap();
+  await expect(a.locator('#picker')).toBeVisible({timeout:45000});await a.locator('#picker .main').tap();await expect(a.locator('.online-players li')).toHaveCount(1,{timeout:20000});
+  const b=await home.newPage();await b.goto(a.url());await expect(b.locator('.online-players li')).toHaveCount(1,{timeout:60000});
+  await expect(a.locator('.online-panel h1').first()).toHaveText('Jogo aberto em outro lugar');const before=await opened();await b.waitForTimeout(6000);expect(await opened(),'ninguém fica caindo e voltando').toEqual(before);await expect(b.locator('.online-players li')).toHaveCount(1);
+  await a.getByRole('button',{name:'Jogar aqui'}).tap();await expect(a.locator('.online-players li')).toHaveCount(1);await expect(b.locator('.online-panel h1').first()).toHaveText('Jogo aberto em outro lugar');await home.close();
+});

@@ -58,7 +58,7 @@ export function createOnline(callbacks:Callbacks){
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');root.append(panel);panel.append(heading,status,body);document.body.append(root);
   let socket:WebSocket|undefined, state:RoomState|undefined, identity:Identity|undefined, me:string|undefined, code='', retry=0, retryTimer=0, handshakeTimer=0, generation=0, stopped=true, adminKey='';
   let lobbyParts:{players:HTMLElement;chat:HTMLElement;stake:HTMLSelectElement;ready:HTMLButtonElement;start:HTMLButtonElement;note:HTMLElement;again:HTMLButtonElement;result:HTMLElement} | undefined;
-  let playingId='', pendingId='', readyTimer=0, heartbeat=0, pongTimer=0;
+  let playingId='', pendingId='', readyTimer=0, heartbeat=0, pongTimer=0, elsewhere=false;
   const voice=createVoice(message=>{if(socket?.readyState!==WebSocket.OPEN)return false;socket.send(JSON.stringify(message));return true;});
   const notice=(text:string)=>{status.textContent=text;};
   let toast=el('p','online-toast');toast.hidden=true;document.body.append(toast);
@@ -66,6 +66,7 @@ export function createOnline(callbacks:Callbacks){
   const reset=(title:string,text='')=>{heading.textContent=title;body.replaceChildren();body.classList.remove('lobby');lobbyParts=undefined;notice(text);toast.hidden=true;root.hidden=false;};
   const back=()=>button('Voltar',()=>{close();callbacks.exit();});
   const send=(message:object)=>{
+    if(elsewhere)return;
     if(socket?.readyState!==WebSocket.OPEN){warn('Sem conexão com a sala. Tentando voltar…');return;}
     socket.send(JSON.stringify(message));
   };
@@ -74,7 +75,7 @@ export function createOnline(callbacks:Callbacks){
   function clearTimers(){clearTimeout(retryTimer);clearTimeout(handshakeTimer);clearTimeout(readyTimer);clearTimeout(pongTimer);clearInterval(heartbeat);retryTimer=handshakeTimer=readyTimer=pongTimer=heartbeat=0;}
   function close(){
     voice.update();stopped=true;generation++;clearTimers();if(socket?.readyState===WebSocket.OPEN)try{socket.send(JSON.stringify({type:'leave'}));}catch{/* closed */}
-    socket?.close();socket=undefined;state=undefined;me=undefined;lobbyParts=undefined;playingId='';pendingId='';code='';address('');remember();adminKey='';root.hidden=true;toast.hidden=true;
+    socket?.close();socket=undefined;state=undefined;me=undefined;lobbyParts=undefined;playingId='';pendingId='';code='';address('');if(!elsewhere)remember();elsewhere=false;adminKey='';root.hidden=true;toast.hidden=true;
   }
   function remember(){if(identity)store(SESSION,JSON.stringify({code,nick:identity.nick,shooter:identity.shooter}));}
   function reloadOnce(mark:string){
@@ -88,6 +89,13 @@ export function createOnline(callbacks:Callbacks){
     if(retry>=7&&reloadOnce('connection:'+code))return;
     retryTimer=window.setTimeout(()=>{retryTimer=0;connect();}, Math.min(15000,500*2**Math.min(retry++,5)));
     if(ver)warn(ver);
+  }
+  /** A sala ficou com a conexão mais nova desta pessoa. Voltar sozinha derrubaria a outra, que voltaria e derrubaria esta, sem fim. */
+  function replaced(moved:boolean){
+    elsewhere=stopped=true;voice.update();clearTimers();
+    reset(moved?'Seu nick foi para outro celular':'Jogo aberto em outro lugar',moved?'Agora é lá que você joga.':'Você abriu esta sala em outra aba ou janela. Só uma vale por vez.');
+    if(!moved)body.append(button('Jogar aqui',()=>{elsewhere=stopped=false;retry=0;reset('Sala '+code,'Voltando para a sala…');body.append(back());connect();},'main'));
+    body.append(back());
   }
   function versionMismatch(v:string){
     stopped=true;voice.update();clearTimers();socket?.close();reset('Tem versão nova','Atualize o jogo para entrar nesta sala.');
@@ -133,7 +141,7 @@ export function createOnline(callbacks:Callbacks){
     clearTimeout(handshakeTimer);handshakeTimer=window.setTimeout(()=>{if(generation===own&&socket===ws){ws.close();socket=undefined;lost();}},12000);
     ws.onopen=()=>{if(generation!==own||socket!==ws)return;notice('Entrando na sala…');send({type:'hello',...identity,version:VERSION});clearInterval(heartbeat);heartbeat=window.setInterval(probe,15000);};
     ws.onmessage=(e)=>{if(generation!==own||socket!==ws)return;if(e.data==='pong'){clearTimeout(pongTimer);return;}let m:ServerMessage;try{m=JSON.parse(String(e.data));}catch{return;}if(m&&typeof m.type==='string')receive(m);};
-    ws.onclose=()=>{if(generation!==own||socket!==ws)return;clearTimeout(handshakeTimer);clearTimeout(pongTimer);clearInterval(heartbeat);socket=undefined;lost();};
+    ws.onclose=e=>{if(generation!==own||socket!==ws)return;clearTimeout(handshakeTimer);clearTimeout(pongTimer);clearInterval(heartbeat);socket=undefined;if(e.reason==='reconectado'||e.reason==='nick transferido')replaced(e.reason!=='reconectado');else lost();};
     ws.onerror=()=>{if(socket===ws)warn('Conexão com a sala falhou.');};
   }
   function makeLobby(){
@@ -198,7 +206,7 @@ export function createOnline(callbacks:Callbacks){
     });
   }
   function open(mode:'create'|'join',roomCode=''){
-    if(!stopped)close();stopped=false;generation++;state=undefined;retry=0;playingId='';
+    if(!stopped)close();stopped=elsewhere=false;generation++;state=undefined;retry=0;playingId='';
     if(!ROOT){stopped=true;reset('Jogo online','O servidor online ainda não foi configurado. Você pode jogar no mesmo celular.');body.append(back());return;}
     if(!navigator.onLine){stopped=true;reset('Jogo online','Sem internet. Você ainda pode jogar no mesmo celular.');body.append(back());return;}
     const saved=get(SESSION);let previous:Partial<Identity>&{code?:string}={};try{previous=JSON.parse(saved||'{}')||{};}catch{/* ignore */}

@@ -7,26 +7,26 @@ const bus=()=>{const l={};return{on:(e,f)=>{(l[e]??=[]).push(f);},emit:(e,d)=>(l
 const v=window.voz={opens:[],left:0,peers:new Map()};
 export async function open(token,relay){
   v.opens.push({token,relay});if(v.fail)throw Error('sem voz');const s=bus(),j=bus();
-  const self={id:'eu',name:'Jogador 1',audioEnabled:false,on:s.on,async enableAudio(){if(v.deny)throw Error('negado');self.audioTrack=tone();self.audioEnabled=true;s.emit('audioUpdate');},async disableAudio(){self.audioTrack?.stop();self.audioEnabled=false;s.emit('audioUpdate');}};
+  const self={id:'eu',name:'Jogador 1',audioEnabled:false,on:s.on,async enableAudio(){if(v.deny)throw Error('negado');if(v.hold)await new Promise(r=>{v.release=r;});self.audioTrack=tone();self.audioEnabled=true;s.emit('audioUpdate');},async disableAudio(){self.audioTrack?.stop();self.audioEnabled=false;s.emit('audioUpdate');}};
   v.self=self;v.kick=()=>s.emit('roomLeft',{state:'kicked'});v.join=(name)=>{const p={id:'p'+name,name,audioEnabled:true,audioTrack:tone()};v.peers.set(p.id,p);j.emit('participantJoined',p);};
   return{self,participants:{joined:{values:()=>v.peers.values(),on:j.on}},async join(){},async leave(){v.left++;}};
 }`;
-type Fake = { opens: { token: string; relay: boolean }[]; left: number; self: { audioEnabled: boolean }; kick(): void; join(name: string): void; fail?: boolean; deny?: boolean };
+type Fake = { opens: { token: string; relay: boolean }[]; left: number; self: { audioEnabled: boolean }; kick(): void; join(name: string): void; fail?: boolean; deny?: boolean; hold?: boolean; release?: () => void };
 const fake = <T,>(page: Page, fn: (v: Fake) => T) => page.evaluate(`(${fn})(window.voz)`) as Promise<T>;
 
 async function room(page: Page, options: { voice?: boolean } = {}) {
-  let ws!: WebSocketRoute, version = '', phase = 'lobby', downloads = 0; const asked: boolean[] = [], person = (id: string, nick: string) => ({ id, nick, shooter: 'tradicional', bag: 5, wins: 0, ready: false, connected: true });
+  let ws!: WebSocketRoute, version = '', phase = 'lobby', downloads = 0, hellos = 0; const asked: boolean[] = [], person = (id: string, nick: string) => ({ id, nick, shooter: 'tradicional', bag: 5, wins: 0, ready: false, connected: true });
   const seats = [{ id: ANA, lugar: 3 }, { id: BETO, lugar: 2 }];
   const send = () => ws.send(JSON.stringify({ type: 'state', me: ME, state: { code: 'ABCDEFGH', version, phase, owner: ME, players: [person(ME, 'Eu'), person(ANA, 'Ana'), person(BETO, 'Beto')], spectators: [], stake: 1, chat: [], friendly: false, serverNow: Date.now(), ...(options.voice === false ? {} : { voice: seats }), ...(phase === 'play' ? { matchId: 'm', seed: 5, seq: 0, turn: 0, deadline: Date.now() + 60000 } : {}) } }));
   const seat = (on: boolean) => { const i = seats.findIndex(s => s.id === ME); if (i >= 0) seats.splice(i, 1); if (on) seats.push({ id: ME, lugar: 1 }); send(); };
   const say = (m: object) => ws.send(JSON.stringify({ type: 'voice', ...m })); let reply: () => void = () => { seat(true); say({ ok: true, token: 'passe-' + asked.length, dura: 3_600_000 }); };
   await page.route('**/assets/voz-sdk-*.js', r => { downloads++; return r.fulfill({ contentType: 'text/javascript', body: SDK }); });
   await page.route('https://teco-sala.viniciusfarineli.workers.dev/**', r => r.fulfill({ json: { ok: true, code: 'ABCDEFGH', profile: { nick: 'Eu', marbles: 5, wins: 0 } } }));
-  await page.routeWebSocket(/\/room\//, route => { ws = route; route.onMessage(raw => { if (raw === 'ping') { route.send('pong'); return; } const m = JSON.parse(String(raw)); if (m.type === 'hello') send(); if (m.type === 'voice') { asked.push(m.on); if (m.on) reply(); else seat(false); } }); });
+  await page.routeWebSocket(/\/room\//, route => { ws = route; route.onMessage(raw => { if (raw === 'ping') { route.send('pong'); return; } const m = JSON.parse(String(raw)); if (m.type === 'hello') { hellos++; send(); } if (m.type === 'voice') { asked.push(m.on); if (m.on) reply(); else seat(false); } }); });
   await page.goto('/rua.html'); await expect(page.locator('#loading')).toHaveAttribute('data-result', 'ok', { timeout: 60_000 }); version = (await page.locator('#loading').getAttribute('data-version'))!;
   await page.locator('#create-room').tap(); await page.getByRole('textbox', { name: 'Nick', exact: true }).fill('Eu'); await page.getByRole('button', { name: 'Continuar', exact: true }).tap(); await expect(page.locator('#picker')).toBeVisible({ timeout: 45_000 }); await page.locator('#picker .main').tap();
   await expect(page.locator('.online-players li')).toHaveCount(3, { timeout: 20_000 });
-  return { asked, downloads: () => downloads, say, seat, send, play: () => { phase = 'play'; send(); }, on: (fn: () => void) => { reply = fn; } };
+  return { asked, downloads: () => downloads, hellos: () => hellos, cut: (reason: string) => ws.close({ code: 1000, reason }), say, seat, send, play: () => { phase = 'play'; send(); }, on: (fn: () => void) => { reply = fn; } };
 }
 
 for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }]) test(`voz: entra ouvindo, fala, silencia uma pessoa e sai, em ${viewport.width}x${viewport.height}`, async ({ browser }) => {
@@ -63,6 +63,26 @@ test('voz: queda volta sozinha com microfone desligado, renova sem ninguém nota
   const before = r.asked.length; r.on(() => { r.seat(false); r.say({ ok: false, motivo: 'fora' }); }); await fake(page, v => v.kick()); for (let i = 0; i < 6; i++) { await page.clock.fastForward(25_000); await page.waitForTimeout(150); }
   await expect(box.getByRole('button', { name: 'Entrar na voz' })).toBeVisible(); await expect(box).toContainText('A partida continua normal'); expect(r.asked.slice(before).filter(Boolean).length).toBeLessThanOrEqual(4); await expect(page.getByRole('button', { name: 'Estou pronto' })).toBeEnabled();
   r.on(() => r.say({ ok: false, motivo: 'teto' })); await box.getByRole('button', { name: 'Entrar na voz' }).tap(); await expect(box).toContainText('cota grátis'); await page.close();
+});
+const leave = (page: Page, hidden: boolean) => page.evaluate(value => { Object.defineProperty(document, 'hidden', { configurable: true, value }); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); }, hidden);
+test('voz: quem sai da tela enquanto o microfone ainda está abrindo não fica sendo ouvido', async ({ browser }) => {
+  test.setTimeout(150_000); const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), r = await room(page), box = page.locator('.online-voice'), talk = box.getByRole('button', { name: 'Ligar microfone' }), open = () => fake(page, v => v.self.audioEnabled);
+  r.on(() => { r.seat(true); r.say({ ok: true, token: 't' + r.asked.length, dura: r.asked.length < 2 ? 0 : 3_600_000 }); });
+  await page.clock.install(); await box.getByRole('button', { name: 'Entrar na voz' }).tap(); await talk.tap(); await expect(box.getByRole('button', { name: 'Desligar microfone' })).toBeVisible();
+  // A voz renova com o microfone ligado, e a pessoa sai bem na hora em que ele reabre.
+  await fake(page, v => { v.hold = true; }); await page.clock.fastForward(61_000); await expect.poll(() => fake(page, v => !!v.release)).toBe(true); await leave(page, true); await fake(page, v => { v.hold = false; v.release!(); v.release = undefined; }); await page.waitForTimeout(300);
+  expect(await open(), 'na renovação').toBe(false); await leave(page, false); await expect(talk).toBeVisible();
+  // O mesmo no toque, mesmo que ela já tenha voltado quando o celular libera.
+  await fake(page, v => { v.hold = true; }); await talk.tap(); await expect.poll(() => fake(page, v => !!v.release)).toBe(true); await leave(page, true); await leave(page, false); await fake(page, v => { v.release!(); }); await page.waitForTimeout(300); expect(await open(), 'no toque').toBe(false); await page.close();
+});
+test('online: a sala aberta em outra aba para aqui, sem uma derrubar a outra', async ({ browser }) => {
+  test.setTimeout(150_000); const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), r = await room(page), title = page.locator('.online-panel h1');
+  const before = r.hellos(); r.cut('reconectado'); await expect(title).toHaveText('Jogo aberto em outro lugar'); await page.waitForTimeout(2500); await leave(page, true); await leave(page, false); await page.waitForTimeout(500); expect(r.hellos(), 'não tenta voltar sozinha').toBe(before);
+  await page.screenshot({ path: test.info().outputPath('outra-aba.png') }); await page.getByRole('button', { name: 'Jogar aqui' }).tap(); await expect(page.locator('.online-players li')).toHaveCount(3); expect(r.hellos()).toBe(before + 1);
+  // No meio da partida também; e queda comum continua voltando sozinha.
+  r.play(); await expect(page.locator('#loading')).toHaveAttribute('data-phase', 'aim', { timeout: 60_000 }); r.cut('reconectado'); await expect(title).toBeVisible(); await expect(title).toHaveText('Jogo aberto em outro lugar'); await page.getByRole('button', { name: 'Jogar aqui' }).tap(); await expect(page.locator('section[aria-label="Jogo online"]')).toBeHidden(); await expect(page.locator('#loading')).toHaveAttribute('data-phase', 'aim');
+  const now = r.hellos(); r.cut(''); await expect.poll(r.hellos, { timeout: 10_000 }).toBe(now + 1);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('teco.online.room')!).code); r.cut('reconectado'); await page.getByRole('button', { name: 'Voltar' }).tap(); await expect(page.locator('#menu')).toBeVisible(); expect(await saved(), 'a outra aba ainda precisa da sala guardada').toBe('ABCDEFGH'); await page.close();
 });
 test('voz: sem o serviço no servidor, nenhum botão aparece', async ({ browser }) => {
   test.setTimeout(120_000); const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }); await room(page, { voice: false }); await expect(page.locator('.online-voice')).toBeHidden(); await expect(page.locator('#voice')).toBeHidden(); await page.close();
