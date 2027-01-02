@@ -91,7 +91,7 @@ const FRONT: Thing[] = [
   { make: cart, x: -84, z: -575, turn: .95, foot: [26, 46], tall: 12 },
   { make: ball, x: -6, z: -470, foot: [10, 10], tall: 20 },
   ...pair(-52, -372, .5, 0x1f7f86, 0xe2b53a), ...pair(46, -520, -.5, 0xb03a2c, 0xefe2c6),
-  { make: crate, x: 18, z: -850, turn: .25, foot: [28, 18], tall: 26 }, { make: () => mango(0, 3.6, 0, 1), x: -24, z: -815, foot: [6, 5] }, { make: () => mango(0, 3.6, 0, 2), x: 52, z: -760, foot: [6, 5] },
+  { make: crate, x: 18, z: -850, turn: .25, foot: [28, 18], tall: 26 }, { make: () => mango(0, 3.6, 0, 1), x: -40, z: -835, foot: [6, 5] }, { make: () => mango(0, 3.6, 0, 2), x: -66, z: -870, foot: [6, 5] },
   ...caps(34, -336, 9, 1), ...caps(-88, -338, 5, 3),
   { make: kite, x: -92, z: -850, y: 78, turn: .25, roll: .5 },
 ];

@@ -473,4 +473,5 @@ Pedido de Vinicius: "pode fazer a ambientação e a batida deixe mais gostoso". 
 - **Batida** (chave `batida`, `Spark`, `punch` e `spring` em `fx.ts`): clarão e cacos de luz com a cor dos dois vidros, anel dourado na que sai do círculo, freada de 2 a 4 quadros no choque forte (no máximo uma a cada 450 ms), balanço leve da câmera e da mão. Quem pede menos movimento no aparelho não tem freada nem balanço. Som da batida forte com mais corpo, tom variando um pouco, e vibração conforme a força no Android.
 - O lugar da batida é calculado na tela a partir das posições, para **não mexer em `round.ts`**: a versão da sala não muda e a simulação anda nos mesmos passos.
 - Comparar com a imagem anterior: `?fx=sol,caustica,poeira,nevoa,cor,rastro,fachos`. Custo sem placa de vídeo: nenhuma diferença medida; peso em celular real não medido.
+- **Testado:** navegador 31/31, regras e física 113/113, online com servidor local 2/2.
 - **Na lista, não feito:** marca da bolinha na terra e poeira boiando nos fachos. Vinicius pediu para aguardar funk, skins da mão, mão visível no online e conquistas.
