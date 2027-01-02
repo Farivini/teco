@@ -28,7 +28,12 @@ const buzz = (n: number) => { try { navigator.vibrate?.(n); } catch { /* indispo
 export const flick = (p: number) => { music.duck(true); play(2900, .064, .6, true); play(430, .08, .4, false, 88); play(1300, .043, .15); buzz(10 + 13 * p); };
 /** Dedão armando: um clique por degrau. */
 export const cock = (k: number) => { music.duck(false); play(900 + 700 * k, .022, .05 + .07 * k); play(2600, .014, .12, true); buzz(6); };
-export const glass = (speed: number) => { const k = Math.max(.14, Math.min(1, speed / 2)); play(2330, .157, .3 * k); play(3830, .1, .2 * k); play(6210, .05, .12 * k); play(4100, .021, .45 * k, true); if (speed > .4) buzz(9); };
+/** Cada batida sai num tom um pouco diferente; a forte ganha corpo embaixo e um fio de vidro que fica. */
+export const glass = (speed: number) => {
+  const k = Math.max(.14, Math.min(1, speed / 2)), v = .96 + Math.random() * .08, hard = Math.max(0, Math.min(1, (speed - 1) / 2.5));
+  play(2330 * v, .157, .3 * k); play(3830 * v, .1, .2 * k); play(6210 * v, .05, .12 * k); play(4100, .021, .45 * k, true);
+  if (hard) { play(760 * v, .07, .34 * hard, false, 240); play(1500, .03, .3 * hard, true); play(5170 * v, .34, .05 * hard); } if (speed > .4) buzz(9 + 13 * hard);
+};
 /** Batida seca do vidro no concreto ou numa pedra. */
 export const stone = (speed: number) => { const k = Math.max(.12, Math.min(1, speed / 3)); play(1500, .05, .5 * k, true); play(310, .07, .34 * k, false, 150); play(3300, .035, .12 * k); if (speed > .8) buzz(12); };
 /** Queda na terra batida. */

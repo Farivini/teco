@@ -466,3 +466,11 @@ Pedido de Vinicius: "pode fazer as quatro correções e depois os três efeitos"
 - Ordem para publicar, só com o ok de Vinicius: voz → servidor → site.
 - **Em estudo, sem código:** skins para a mão (agente) e a música do mapa de favela do CS que Vinicius lembra (agente). Música de terceiros só com autorização.
 - **Estudos entregues:** a música é o "Rap dos Terceiro" do cs_rio; não usar (autoria desconhecida e letra de facção). Proposta: funk original por código, ao longe. Mão: palma para cima, pulso fora da tela deitado e mão dos outros invisível no online; ordem sugerida é tom de pele (grátis), terra/manga/giz, unha, guache. Esperando respostas de Vinicius.
+
+### 2027-01-02 — Claude — rua com coisas e batida mais gostosa (branch `claude/laughing-tesla-c8n5ug`; ainda não publicado)
+Pedido de Vinicius: "pode fazer a ambientação e a batida deixe mais gostoso". Nada foi para a `main`.
+- **Rua** (chave `rua`, `props.ts`): cachorro caramelo dormindo, carrinho de rolimã, bola, chinelos, tampinhas, caixote de mangas e pipa presa na mangueira; do outro lado, caixote, banquinho, bola e chinelos. Tudo por código, fora do meio-fio (há teste) e sem física. Uma malha por lado, cor por vértice; as sombras entram em `contacts()` por `SHADES`. Amarelinha de giz foi tentada e tirada: do ângulo de quem joga não se vê.
+- **Batida** (chave `batida`, `Spark`, `punch` e `spring` em `fx.ts`): clarão e cacos de luz com a cor dos dois vidros, anel dourado na que sai do círculo, freada de 2 a 4 quadros no choque forte (no máximo uma a cada 450 ms), balanço leve da câmera e da mão. Quem pede menos movimento no aparelho não tem freada nem balanço. Som da batida forte com mais corpo, tom variando um pouco, e vibração conforme a força no Android.
+- O lugar da batida é calculado na tela a partir das posições, para **não mexer em `round.ts`**: a versão da sala não muda e a simulação anda nos mesmos passos.
+- Comparar com a imagem anterior: `?fx=sol,caustica,poeira,nevoa,cor,rastro,fachos`. Custo sem placa de vídeo: nenhuma diferença medida; peso em celular real não medido.
+- **Na lista, não feito:** marca da bolinha na terra e poeira boiando nos fachos. Vinicius pediu para aguardar funk, skins da mão, mão visível no online e conquistas.

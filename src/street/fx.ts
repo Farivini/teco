@@ -171,3 +171,63 @@ export function sunShafts() {
       float a=e*e*smoothstep(.0,.22,q.y)*smoothstep(1.,.45,q.y)*(.45+1.1*n)*(.75+.5*dust)*f;gl_FragColor=vec4(vec3(1.,.76,.46)*a*.42,1.);}`,
   })); mesh.frustumCulled = false; mesh.renderOrder = 2; return mesh;
 }
+
+/** Força de uma batida, de 0 a 1, a partir da velocidade em m/s. Toque leve não faz nada. */
+export const punch = (speed: number) => THREE.MathUtils.clamp((speed - .5) / 3.2, 0, 1);
+/** Bolinha como está na tela; `v` é a velocidade em m/s. */
+type Seen = { p: THREE.Vector3; r: number; tint: THREE.Color; v: number };
+/**
+ * A batida: clarão curto no ponto do choque e cacos de luz com a cor dos dois vidros; anel dourado na bolinha que sai do círculo.
+ * Só desenho: o Round diz que houve choque e com que força, e o lugar sai das posições que já iam para a tela.
+ */
+export class Spark {
+  static readonly MAX = 56;
+  readonly mesh: THREE.Mesh;
+  private at = new Float32Array(Spark.MAX * 4); private dir = new Float32Array(Spark.MAX * 4); private ink = new Float32Array(Spark.MAX * 4);
+  private live = Array.from({ length: Spark.MAX }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), c: new THREE.Color(), kind: 0, size: 0, age: 1, life: 0, power: 0, floor: 0 }));
+  private next = 0; private geometry = quads(Spark.MAX);
+  constructor() {
+    const g = this.geometry; for (const [name, array] of [['at', this.at], ['dir', this.dir], ['ink', this.ink]] as const) g.setAttribute(name, new THREE.InstancedBufferAttribute(array, 4).setUsage(THREE.DynamicDrawUsage));
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor,
+      // dir: rumo na tela do caco e o tipo (0 clarão, 1 caco, 2 anel); puxado para o olho, para o vidro não cortar o clarão ao meio
+      vertexShader: `attribute vec4 at;attribute vec4 dir;attribute vec4 ink;varying vec2 q;varying vec4 k;varying float t;void main(){q=position.xy;k=ink;t=dir.w;vec4 v=viewMatrix*vec4(at.xyz,1.);
+        if(t>.5&&t<1.5){vec3 d=(viewMatrix*vec4(dir.xyz,0.)).xyz;float l=length(d.xy);vec2 a=l>1e-3?d.xy/l:vec2(1.,0.);v.xy+=a*q.x*at.w*(.35+min(1.5,l*.015))+vec2(-a.y,a.x)*q.y*at.w*.34;}else v.xy+=q*at.w;
+        gl_Position=projectionMatrix*v;vec4 n=projectionMatrix*vec4(v.xy,v.z+2.6,1.);gl_Position.z=n.z/n.w*gl_Position.w;if(ink.a<=0.)gl_Position=vec4(2.,2.,2.,1.);}`,
+      fragmentShader: `varying vec2 q;varying vec4 k;varying float t;void main(){float r=length(q),a;vec3 c=k.rgb;
+        if(t<.5){float core=pow(max(0.,1.-r),3.),ray=max(0.,1.-r)*(exp(-abs(q.x+q.y*.35)*17.)+exp(-abs(q.y-q.x*.35)*17.));a=core*1.3+ray*.75;c=mix(c,vec3(1.,.95,.84),min(1.,core*2.4+.35));}
+        else if(t<1.5){a=pow(max(0.,1.-q.y*q.y),2.)*(1.-q.x*q.x);c=mix(c,vec3(1.,.96,.88),a*.6);}
+        else a=exp(-pow((r-.78)*9.,2.))*.8;
+        gl_FragColor=vec4(clamp(c*a*k.a,0.,1.),1.);}`,
+    })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; this.mesh.visible = false;
+  }
+  private add(kind: number, p: THREE.Vector3, c: THREE.Color, size: number, life: number, power: number, v?: THREE.Vector3, floor = -1e3) {
+    const s = this.live[this.next]; this.next = (this.next + 1) % Spark.MAX; s.p.copy(p); s.c.copy(c); s.v.copy(v ?? ZERO); Object.assign(s, { kind, size, life, power, floor, age: 0 }); this.mesh.visible = true;
+  }
+  /** O par que bateu: quase encostado e em movimento. Num bolo, as que já estavam coladas e paradas não contam como batida. */
+  static touch(balls: Seen[]) {
+    let best = Infinity, hit: { a: Seen; b: Seen; p: THREE.Vector3 } | undefined;
+    for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) { const a = balls[i], b = balls[j], gap = a.p.distanceTo(b.p) - a.r - b.r, score = gap - 1.5 * (a.v + b.v); if (gap < 3 && score < best) { best = score; hit = { a, b, p: a.p.clone().lerp(b.p, a.r / (a.r + b.r)) }; } }
+    return hit;
+  }
+  glass(balls: Seen[], force: number) {
+    const hit = Spark.touch(balls); if (!hit || force <= 0) return; const R = Math.random, floor = Math.min(hit.a.p.y - hit.a.r, hit.b.p.y - hit.b.r), v = new THREE.Vector3();
+    this.add(0, hit.p, WARM, 3 + 6.5 * force, .11 + .09 * force, .55 + .45 * force);
+    for (let i = 0, n = 3 + Math.round(10 * force); i < n; i++) { const a = R() * 6.283, s = (40 + 120 * R()) * (.45 + .65 * force); this.add(1, hit.p, i % 3 ? (i % 2 ? hit.a.tint : hit.b.tint) : WARM, .55 + .75 * R() * (.5 + force), .16 + .24 * R(), .95, v.set(Math.cos(a) * s, (30 + 85 * R()) * (.4 + .8 * force), Math.sin(a) * s), floor); }
+  }
+  /** Saiu do círculo: anel e uma pitada de luz na cor dela. */
+  out(ball: Seen) { const v = new THREE.Vector3(), R = Math.random; this.add(2, ball.p, WARM, ball.r * 3.4, .42, .8); for (let i = 0; i < 6; i++) { const a = R() * 6.283, s = 25 + 30 * R(); this.add(1, ball.p, i % 2 ? ball.tint : WARM, .6, .3 + .2 * R(), .9, v.set(Math.cos(a) * s, 70 + 50 * R(), Math.sin(a) * s), ball.p.y - ball.r); } }
+  /** Avança e devolve se ainda há luz no ar. */
+  tick(dt: number) {
+    if (!this.mesh.visible) return false; let alive = false;
+    this.live.forEach((s, i) => {
+      if (s.age < s.life) { s.age += dt; if (s.kind === 1) { s.v.y -= 620 * dt; s.p.addScaledVector(s.v, dt); if (s.p.y < s.floor) { s.p.y = s.floor; s.v.y *= -.35; } } }
+      const t = s.life ? Math.min(1, s.age / s.life) : 1, show = t < 1; alive ||= show;
+      this.at.set([s.p.x, s.p.y, s.p.z, s.kind === 2 ? s.size * (.45 + .75 * Math.sqrt(t)) : s.kind ? s.size : s.size * (.7 + .45 * t)], i * 4); this.dir.set([s.v.x, s.v.y, s.v.z, s.kind], i * 4); this.ink.set([s.c.r, s.c.g, s.c.b, show ? s.power * (1 - t) ** (s.kind ? 1.1 : 1.6) : 0], i * 4);
+    });
+    for (const name of ['at', 'dir', 'ink']) this.geometry.getAttribute(name).needsUpdate = true; this.mesh.visible = alive; return true;
+  }
+}
+const ZERO = new THREE.Vector3(), WARM = new THREE.Color(1, .84, .55);
+/** Mola amortecida depois do teco ou da batida: começa em zero, vai, volta e para. `t` em segundos. */
+export const spring = (t: number, speed = 27, drag = 8) => t <= 0 || t > .9 ? 0 : Math.exp(-t * drag) * Math.sin(t * speed);

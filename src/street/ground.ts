@@ -3,6 +3,7 @@ import { GROUND_TILE } from './bake.ts';
 import { ARENA, CELL, CURB, height, LINE, RING, slope, STONE_SCALE, STONES } from './field.ts';
 import { DAPPLE, MAX_MARBLES, patch, shared, SUN } from './light.ts';
 import { LEAVES } from './scenery.ts';
+import { SHADES } from './props.ts';
 import { CAUSTIC } from './fx.ts';
 import { on } from './fx-keys.ts';
 
@@ -48,6 +49,7 @@ function contacts() {
     if (r < .22) continue; const reach = top * .92 * flat / SUN.y; list.push([x - SUN.x / flat * reach, z - SUN.z / flat * reach, r + reach, r * 1.02, away, .86, 1]);
   }
   for (const { x, z, turn, s } of LEAVES) list.push([x + 3 * s * Math.cos(turn), z - 3 * s * Math.sin(turn), 3.9 * s, 1.7 * s, turn, .6, 0]);
+  list.push(...SHADES);
   const material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, uniforms: { tDapple: shared.tDapple, sunDir: shared.sunDir },
     vertexShader: 'attribute vec2 dark;varying vec2 q;varying vec2 k;varying vec3 vPos;void main(){q=position.xz;k=dark;vec4 p=instanceMatrix*vec4(position,1.);vPos=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',

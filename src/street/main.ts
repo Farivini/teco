@@ -17,11 +17,12 @@ import { change, FIRST, purseOf } from './purse.ts';
 import { namesOf, recall, remember, STARTERS, type Profile } from './profile.ts';
 import { nailMaterial, skinMaterial } from './skin.ts';
 import { createScenery } from './scenery.ts';
+import { createProps } from './props.ts';
 import { GRIP, STAND, prepare, TICK, type Round, EFFECT, type Effect } from './round.ts';
 import { calm, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
 import * as music from './music.ts';
-import { causticMap, Dust, LOOK, sunShafts, Trail } from './fx.ts';
+import { causticMap, Dust, LOOK, punch, Spark, spring, sunShafts, Trail } from './fx.ts';
 import { on } from './fx-keys.ts';
 import { createSpectatorLabels } from './spectator.ts';
 import { createWatchCamera } from './watch.ts';
@@ -66,9 +67,11 @@ async function run() {
   Object.assign(sun.shadow.camera, { left: -shade, right: shade, top: shade, bottom: -shade, near: 1, far: 220 });
   sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048); sun.shadow.normalBias = .06; sun.shadow.bias = -.0004; sun.shadow.radius = 3; scene.add(sun, sun.target, new THREE.HemisphereLight('#ffe6c8', '#8a5636', .16));
   done('ground'); await nextFrame();
-  scene.add(createGround(), createScenery(coarse));
+  scene.add(createGround(), createScenery(coarse)); if (on('rua')) scene.add(createProps(coarse));
   const dust = on('poeira') ? new Dust() : null; if (dust) scene.add(dust.mesh);
   const trail = on('rastro') ? new Trail() : null; if (trail) scene.add(trail.mesh); if (on('fachos')) scene.add(sunShafts());
+  /** Batida: `brake` segura a cena por uns quadros no choque forte; `knock` balança a câmera de leve. Só na tela: a simulação anda nos mesmos passos. */
+  const spark = on('batida') ? new Spark() : null, still = matchMedia('(prefers-reduced-motion:reduce)'); let brake = 0, braked = 0, knock = 0, knockAt = 0; if (spark) scene.add(spark.mesh);
   done('street'); await nextFrame();
   const skin = { fillDir: { value: new THREE.Vector3(-.50, .74, .45).normalize() }, armAxis: { value: ARM_AXIS }, wristAt: { value: WRIST_AT }, fillPower: { value: .25 } };
   const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), grain, false);
@@ -329,6 +332,12 @@ async function run() {
 
   /** Giro de cada bolinha quando o teco começou: a simulação parte sempre do zero. */
   let spin = balls.map(() => new THREE.Quaternion());
+  const glassOf = (body: number) => { const p = round!.position(body); return { p: new THREE.Vector3(p.x, p.y, p.z), r: round!.radii[body], v: round!.speed(body), tint: balls[match.ids[body]].tint }; };
+  /** Choque de vidro com vidro: faísca, e no forte a cena segura um instante. Uma freada por vez, para o bolo de batidas não engasgar. */
+  function strike(speed: number, now: number) {
+    const k = punch(speed); if (!spark || !k) return; spark.glass(match.ids.map((_, body) => glassOf(body)), k);
+    if (still.matches || k < .25 || now - braked < 450) return; brake = .022 + .038 * k; braked = knockAt = now; knock = k;
+  }
   function update(now: number, dt: number) {
     if (phase === 'aim' || phase === 'charge') {
       const want = +standing[match.who]; if (tall !== want) { tall = clamp(tall + Math.sign(want - tall) * dt / .3); raise(); dirty = shadows = true; }
@@ -346,10 +355,10 @@ async function run() {
         balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who], lean); sound.flick(power); dust?.flick(standing[match.who], origin.x, height(origin.x, origin.z), origin.z, power, angle); phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'sent' && now - since > 4000) { if (network?.deadline && !network.pending && mine()) { phase = 'aim'; hud(); } // a sala não respondeu: o teco não saiu
     } else if (phase === 'fly' && round) {
-      dirty = true; acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
+      dirty = true; if (brake > 0) brake -= dt; else acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
       let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve
-      for (const h of round.hits.splice(0)) if (h.type === 'glass') loud = Math.max(loud, h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (h.type === 'dirt') sound.dirt(h.speed); else if (h.type === 'goal' && match.ids[h.id] >= match.players) sound.goal(h.count);
-      if (loud) sound.glass(loud);
+      for (const h of round.hits.splice(0)) if (h.type === 'glass') loud = Math.max(loud, h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (h.type === 'dirt') sound.dirt(h.speed); else if (h.type === 'goal' && match.ids[h.id] >= match.players) { sound.goal(h.count); spark?.out(glassOf(h.id)); }
+      if (loud) { sound.glass(loud); strike(loud, now); }
       sound.rolling(round.running ? round.speed(0) : 0);
       if (!round.running && now - since > 700) { phase = 'rest'; since = now; power = 0; gauge(); hud(); }
     } else if (phase === 'rest' && now - since > 350) {
@@ -372,18 +381,20 @@ async function run() {
     const bend = phase === 'charge' ? cock : phase === 'flick' ? cock * (1 - clamp((now - since) / snapping)) : 0; hand.pose(bend, snap); hand.stance(ease(tall)); const edge = calm(standing[shooter]), nervous = firm ? 0 : clamp((squeeze - edge) / (1 - edge)) * gentle, tremble = (squeeze * .035 + nervous * .06) * Math.sin(now * .046);
     // A mira treme na mão, não na câmera: a burquinha desliza de lado e continua alinhada, a partir do olho, com o rumo do teco.
     const low = canvas.clientHeight > canvas.clientWidth ? LOW : LOW_WIDE, view = { eye: mix(low.eye, HIGH.eye, ease(tall)), back: mix(low.back, HIGH.back, ease(tall)), pitch: mix(low.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = .7 * bend;
-    wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995 && own; if (phase === 'fly' && now - since < 700) shadows = true;
+    wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995 && own;
+    // a mão sente o teco: recua, sobe um nada e assenta, como mola
+    const kick = spark && phase === 'fly' && !still.matches ? spring((now - since) / 1000) * (.35 + .65 * power) : 0; wrist.position.z += 1.5 * kick; wrist.position.y += .45 * Math.abs(kick); wrist.rotation.x = .07 * kick; if (phase === 'fly' && now - since < 700) shadows = true;
 
     // Bolinhas: da simulação enquanto há um teco em curso, da partida no resto do tempo
     balls.forEach(m => m.mesh.visible = false);
     if (round) {
       // Na mão ela tem o tamanho da pegada; em voo chega ao tamanho de jogo, igual ao das burquinhas comuns.
-      const grown = clamp((now - since) / 160), live = round; if (phase === 'fly') trail?.begin(dt); else trail?.clear();
+      const grown = clamp((now - since) / 160), live = round, moving = phase === 'fly' && brake <= 0; if (moving) trail?.begin(dt); else if (phase !== 'fly') trail?.clear();
       match.ids.forEach((id, body) => {
         const { mesh } = balls[id], p = live.position(body), q = live.bodies[body].rotation(); mesh.visible = true; mesh.position.set(p.x, p.y, p.z); mesh.quaternion.set(q.x, q.y, q.z, q.w).multiply(spin[id]);
-        if (phase === 'fly') { dust?.watch(id, mesh.position, live.radii[body], height(p.x, p.z), dt); trail?.watch(id, mesh.position, live.radii[body], balls[id].tint); }
+        if (moving) { dust?.watch(id, mesh.position, live.radii[body], height(p.x, p.z), dt); trail?.watch(id, mesh.position, live.radii[body], balls[id].tint); }
         mesh.scale.setScalar(body || phase !== 'fly' ? live.radii[body] : shooterRadius + (live.radii[0] - shooterRadius) * grown);
-      }); if (phase === 'fly') trail?.end();
+      }); if (moving) trail?.end();
     } else { trail?.clear();
       const ground = (id: number, x: number, z: number, r: number) => { const { mesh } = balls[id]; mesh.visible = true; mesh.position.set(x, height(x, z) + r, z); mesh.scale.setScalar(r); };
       for (const m of match.inRing) ground(match.players + m.id, m.x, m.z, m.radius);
@@ -406,6 +417,7 @@ async function run() {
     const ahead = Math.max(follow.z * .3, follow.z - 38), pitch = mix(view.pitch + (portrait ? 0 : .02) + .05 * focus - tilt, .40, travel);
     camPos.set(follow.x * travel, mix(view.eye, 44 - origin.y, travel), view.back - ahead * travel).applyAxisAngle(up, -angle).add(rig.position);
     camTo.set(0, -Math.sin(pitch), -Math.cos(pitch)).applyAxisAngle(up, -angle); camera.position.copy(camPos); camera.lookAt(camTo.add(camPos));
+    const jolt = knock * spring((now - knockAt) / 1000, 62, 15); if (jolt) { camera.rotateX(.0065 * jolt); camera.rotateZ(.004 * jolt); dirty = true; }
     camera.updateMatrixWorld(); // sem isto, a projeção abaixo usaria a câmera do quadro anterior
     if (own) watching.leave();
     else { const from = match.rest[match.who] ?? { x: 0, z: 0 }, flying = round?.bodies[0]?.linvel(); if (watching.place(round ? balls[shooter].mesh.position : from, flying ? { x: flying.x * 3.2, z: flying.z * 3.2 } : null, dt, seen)) dirty = true; }
@@ -442,7 +454,7 @@ async function run() {
     if (picker.open) { // as mãos continuam chegando atrás das cartinhas, mas nunca com o dedo arrastando
       before = now; const missing = toBuild.length; if (!picker.busy) build(); picker.tick(now, missing !== toBuild.length); requestAnimationFrame(frame); return;
     }
-    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); shop.pause(phase === 'charge' || phase === 'flick' || phase === 'fly'); update(now, dt); place(now, dt); if (dust?.tick(dt)) dirty = true;
+    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); shop.pause(phase === 'charge' || phase === 'flick' || phase === 'fly'); update(now, dt); place(now, dt); if (dust?.tick(dt)) dirty = true; if (spark?.tick(dt)) dirty = true;
     if (dirty) {
       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
       renderer.render(scene, camera);
