@@ -279,3 +279,11 @@ test('rua: a música volta mesmo se o celular travado levar junto quem a compõe
   await page.evaluate(() => { (window as unknown as { mudo: boolean }).mudo = true; }); await expect.poll(async () => (await music()).ahead, { timeout: 40_000 }).toBeLessThan(0); expect((await music()).blocks).toBeLessThanOrEqual(before.blocks + 1); expect((await music()).players).toBe(1);
   await page.waitForTimeout(15_500); await page.touchscreen.tap(196, 8); await expect.poll(async () => (await music()).ahead, { timeout: 20_000 }).toBeGreaterThan(0); expect((await music()).players).toBe(2); await page.close();
 });
+test('rua: aviso de internet só para arquivo do jogo, não para script de fora bloqueado pela guarda', async ({ page, baseURL }) => {
+  const shown = async () => page.evaluate(() => (window as unknown as { telas: string[] }).telas);
+  await page.addInitScript(() => { const w = window as unknown as { telas: string[] }; w.telas = []; addEventListener('DOMContentLoaded', () => { const box = document.getElementById('loading')!, note = () => { if (box.dataset.result) w.telas.push(box.dataset.result); }; note(); new MutationObserver(note).observe(box, { attributes: true, attributeFilter: ['data-result'] }); }); });
+  // a prévia da Vercel acrescenta a barra de comentários dela
+  await page.route('**/rua.html*', async r => { const answer = await r.fetch(); await r.fulfill({ response: answer, body: (await answer.text()).replace('</body>', '<script src="https://vercel.live/_next-live/feedback/feedback.js"></script></body>') }); });
+  await page.goto(`${baseURL}/rua.html`); await expect(page.locator('#loading')).toHaveAttribute('data-result', 'ok', { timeout: 60_000 }); expect(await shown()).toEqual(['ok']);
+  await page.route('**/assets/rua-*.js', r => r.abort()); await page.goto(`${baseURL}/rua.html?de-novo`); await expect(page.locator('#loading')).toHaveAttribute('data-result', 'error'); await expect(page.locator('#loading')).toContainText('A internet falhou'); await expect(page.locator('#retry')).toBeVisible();
+});

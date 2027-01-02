@@ -11,7 +11,8 @@
     // Antes de o jogo chegar: avisa se a internet falhar ou demorar.
     function tecoFail(text) { var box = document.getElementById('loading'); box.dataset.result = 'error'; box.querySelector('span').textContent = text; document.getElementById('retry').hidden = false; }
     addEventListener('click', function (e) { if (e.target.id === 'retry') location.reload(); });
-    addEventListener('error', function (e) { if (/^(SCRIPT|LINK)$/.test(e.target.tagName)) tecoFail('A internet falhou no meio do caminho.'); }, true);
+    // Só conta arquivo do próprio jogo: a prévia da Vercel injeta uma barra de fora, que a guarda bloqueia de propósito.
+    addEventListener('error', function (e) { var t = e.target; if (/^(SCRIPT|LINK)$/.test(t.tagName) && (t.src || t.href).indexOf(location.origin + '/') === 0) tecoFail('A internet falhou no meio do caminho.'); }, true);
     setTimeout(function () { var box = document.getElementById('loading'); if (!box.dataset.result && !box.style.getPropertyValue('--done')) box.querySelector('span').textContent = 'A internet está lenta. Ainda baixando…'; }, 10000);
   </script>
 </head>
