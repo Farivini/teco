@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { CURB, room } from '../src/street/field.ts';
+import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import { CURB, height, RING, room } from '../src/street/field.ts';
 import { createProps, PLACES } from '../src/street/props.ts';
+import { GRIP, Round, SHOOTER_RADIUS } from '../src/street/round.ts';
 import { punch, Spark, spring } from '../src/street/fx.ts';
 
+await RAPIER.init();
 test('rua: nada do que enfeita a calçada entra na área de jogo', () => {
   assert.ok(PLACES.length > 20); for (const { x, z, reach } of PLACES) assert.ok(room(x, z) < -CURB.width - Math.min(reach, 20), `coisa em ${x}, ${z}`);
 });
@@ -23,4 +26,16 @@ test('batida: a faísca sai entre as duas bolinhas encostadas e apaga sozinha', 
   const spark = new Spark(); spark.glass(balls, 0); assert.equal(spark.mesh.visible, false); for (let i = 0; i < 20; i++) { spark.glass(balls, 1); spark.out(balls[0]); }
   assert.equal(spark.tick(.016), true); for (const n of ['at', 'dir', 'ink']) assert.ok([...spark.mesh.geometry.getAttribute(n).array].every(Number.isFinite), n);
   for (let i = 0; i < 60; i++) spark.tick(.016); assert.equal(spark.mesh.visible, false); assert.equal(spark.tick(.016), false);
+});
+test('batida: no passo do choque a faísca acha a jogadeira e quem ela acertou, mesmo em teco forte', t => {
+  let hits = 0, late = 0;
+  for (let n = 0; n < 24; n++) {
+    const radius = [1.1, 1.6, 2.2][n % 3], far = 40 + 9 * (n % 5), from = { x: 0, y: height(0, -40) + GRIP, z: -40 }, targets = [{ x: 0, z: -40 - far, radius }, { x: 14, z: -40 - far, radius: 1.5 }, { x: 16.9, z: -40 - far, radius: 1.5 }];
+    const r = new Round(from, SHOOTER_RADIUS, targets, RING), seen = () => r.radii.map((rad, i) => { const p = r.position(i); return { p: new THREE.Vector3(p.x, p.y, p.z), r: rad, v: r.speed(i), tint: new THREE.Color(i, 0, 0) }; });
+    r.fire(from, 0, .7 + .3 * (n % 4) / 3);
+    while (r.running) { const had = r.hits.length; r.step(); const h = r.hits.slice(had).find(h => h.type === 'glass'); if (!h) continue;
+      const hit = Spark.touch(seen()); assert.ok(hit, `teco ${n}: choque a ${h.speed.toFixed(1)} m/s sem faísca`); assert.deepEqual([hit.a.tint.r, hit.b.tint.r], [0, 1], `teco ${n}: par errado`); hits++;
+      for (let i = 0; i < 12; i++) r.step(); const after = Spark.touch(seen()); if (!after || after.a.tint.r !== 0 || after.b.tint.r !== 1) late++; break; }
+  }
+  t.diagnostic(`${hits} choques certos; olhando 50 ms depois, ${late} errariam`); assert.ok(hits > 12);
 });

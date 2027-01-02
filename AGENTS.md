@@ -475,4 +475,5 @@ Pedido de Vinicius: "pode fazer a ambientação e a batida deixe mais gostoso". 
 - Comparar com a imagem anterior: `?fx=sol,caustica,poeira,nevoa,cor,rastro,fachos`. Custo sem placa de vídeo: nenhuma diferença medida; peso em celular real não medido.
 - **Testado:** navegador 31/31, regras e física 113/113, online com servidor local 2/2.
 - **Aviso falso de internet na prévia:** a Vercel injeta a barra de comentários (`vercel.live`) nas prévias, a CSP bloqueia e `rua.html` mostrava "A internet falhou". Agora só conta arquivo da mesma origem; há teste. Vinicius pediu PR para testar pela prévia.
+- **Revisão do Codex no PR #2 (procedente, corrigida):** o lugar da faísca era procurado no fim do quadro, depois de todos os passos da física; em celular lento o par já estava longe. Agora `main.ts` guarda as posições no passo do choque, sem mexer em `round.ts`. Teste com a física real: 24/24 certos; 50 ms depois, 22 errariam.
 - **Na lista, não feito:** marca da bolinha na terra e poeira boiando nos fachos. Vinicius pediu para aguardar funk, skins da mão, mão visível no online e conquistas.

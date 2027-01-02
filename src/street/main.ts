@@ -334,8 +334,8 @@ async function run() {
   let spin = balls.map(() => new THREE.Quaternion());
   const glassOf = (body: number) => { const p = round!.position(body); return { p: new THREE.Vector3(p.x, p.y, p.z), r: round!.radii[body], v: round!.speed(body), tint: balls[match.ids[body]].tint }; };
   /** Choque de vidro com vidro: faísca, e no forte a cena segura um instante. Uma freada por vez, para o bolo de batidas não engasgar. */
-  function strike(speed: number, now: number) {
-    const k = punch(speed); if (!spark || !k) return; spark.glass(match.ids.map((_, body) => glassOf(body)), k);
+  function strike(speed: number, now: number, seen: ReturnType<typeof glassOf>[]) {
+    const k = punch(speed); if (!spark || !k) return; spark.glass(seen, k);
     if (still.matches || k < .25 || now - braked < 450) return; brake = .022 + .038 * k; braked = knockAt = now; knock = k;
   }
   function update(now: number, dt: number) {
@@ -355,10 +355,13 @@ async function run() {
         balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who], lean); sound.flick(power); dust?.flick(standing[match.who], origin.x, height(origin.x, origin.z), origin.z, power, angle); phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'sent' && now - since > 4000) { if (network?.deadline && !network.pending && mine()) { phase = 'aim'; hud(); } // a sala não respondeu: o teco não saiu
     } else if (phase === 'fly' && round) {
-      dirty = true; if (brake > 0) brake -= dt; else acc += dt; while (acc >= TICK && round.running) { round.step(); acc -= TICK; }
+      dirty = true; if (brake > 0) brake -= dt; else acc += dt;
+      // o lugar da batida é o do passo em que ela aconteceu: no fim do quadro as duas já podem estar longe
+      let peak = 0, seen: ReturnType<typeof glassOf>[] = [];
+      while (acc >= TICK && round.running) { const from = round.hits.length; round.step(); acc -= TICK; if (spark) for (const h of round.hits.slice(from)) if (h.type === 'glass' && h.speed > peak) { peak = h.speed; if (punch(peak)) seen = match.ids.map((_, body) => glassOf(body)); } }
       let loud = 0; // um tilintar por quadro, o mais forte: num bolo de batidas o resto não se ouve
       for (const h of round.hits.splice(0)) if (h.type === 'glass') loud = Math.max(loud, h.speed); else if (h.type === 'stone') sound.stone(h.speed); else if (h.type === 'dirt') sound.dirt(h.speed); else if (h.type === 'goal' && match.ids[h.id] >= match.players) { sound.goal(h.count); spark?.out(glassOf(h.id)); }
-      if (loud) { sound.glass(loud); strike(loud, now); }
+      if (loud) { sound.glass(loud); strike(loud, now, seen); }
       sound.rolling(round.running ? round.speed(0) : 0);
       if (!round.running && now - since > 700) { phase = 'rest'; since = now; power = 0; gauge(); hud(); }
     } else if (phase === 'rest' && now - since > 350) {

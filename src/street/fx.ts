@@ -207,7 +207,7 @@ export class Spark {
   /** O par que bateu: quase encostado e em movimento. Num bolo, as que já estavam coladas e paradas não contam como batida. */
   static touch(balls: Seen[]) {
     let best = Infinity, hit: { a: Seen; b: Seen; p: THREE.Vector3 } | undefined;
-    for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) { const a = balls[i], b = balls[j], gap = a.p.distanceTo(b.p) - a.r - b.r, score = gap - 1.5 * (a.v + b.v); if (gap < 3 && score < best) { best = score; hit = { a, b, p: a.p.clone().lerp(b.p, a.r / (a.r + b.r)) }; } }
+    for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) { const a = balls[i], b = balls[j], gap = a.p.distanceTo(b.p) - a.r - b.r, score = gap - 1.5 * (a.v + b.v); if (gap < 3 + STRIDE * (a.v + b.v) && score < best) { best = score; hit = { a, b, p: a.p.clone().lerp(b.p, a.r / (a.r + b.r)) }; } }
     return hit;
   }
   glass(balls: Seen[], force: number) {
@@ -228,6 +228,8 @@ export class Spark {
     for (const name of ['at', 'dir', 'ink']) this.geometry.getAttribute(name).needsUpdate = true; this.mesh.visible = alive; return true;
   }
 }
+/** Quanto 1 m/s anda num passo da física, em cm: a folga entre as duas logo depois do choque. */
+const STRIDE = 100 / 240;
 const ZERO = new THREE.Vector3(), WARM = new THREE.Color(1, .84, .55);
 /** Mola amortecida depois do teco ou da batida: começa em zero, vai, volta e para. `t` em segundos. */
 export const spring = (t: number, speed = 27, drag = 8) => t <= 0 || t > .9 ? 0 : Math.exp(-t * drag) * Math.sin(t * speed);
