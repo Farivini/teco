@@ -288,3 +288,10 @@ test('rua: aviso de internet só para arquivo do jogo, não para script de fora 
   await page.goto(`${baseURL}/rua.html`); await expect(page.locator('#loading')).toHaveAttribute('data-result', 'ok', { timeout: 60_000 }); expect(await shown()).toEqual(['ok']);
   await page.route('**/assets/rua-*.js', r => r.abort()); await page.goto(`${baseURL}/rua.html?de-novo`); await expect(page.locator('#loading')).toHaveAttribute('data-result', 'error'); await expect(page.locator('#loading')).toContainText('A internet falhou'); await expect(page.locator('#retry')).toBeVisible();
 });
+test('rua: vai para a tela inicial com ícone próprio e em tela cheia', async ({ page, baseURL }) => {
+  const errors: string[] = []; page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); }); await page.goto(`${baseURL}/rua.html`); await expect(page.locator('#loading')).toHaveAttribute('data-result', 'ok', { timeout: 60_000 });
+  const cdp = await page.context().newCDPSession(page), { url, errors: wrong } = await cdp.send('Page.getAppManifest'); expect(url).toContain('/app.webmanifest'); expect(wrong).toEqual([]);
+  const size = (src: string) => page.evaluate(async s => { const i = new Image(); i.src = s; await i.decode(); return `${i.naturalWidth}x${i.naturalHeight}`; }, src), app = await page.evaluate(async () => (await fetch('/app.webmanifest')).json());
+  expect(app).toMatchObject({ start_url: '/rua.html', display: 'fullscreen', short_name: 'Teco' }); for (const { src, sizes } of app.icons) expect(await size(src)).toBe(sizes);
+  expect(await size((await page.locator('link[rel="apple-touch-icon"]').getAttribute('href'))!)).toBe('180x180'); await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes'); expect(errors).toEqual([]);
+});

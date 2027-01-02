@@ -512,3 +512,13 @@ Vinicius mandou o áudio "batida-sem-voz-a-partir-3s" e disse: "Essa música mai
 ### 2027-01-02 — Claude — tudo junto no site oficial
 
 Vinicius testou a prévia e autorizou: "Show aprovado / Pode levar pro oficial". O PR #2 inteiro (rua, batida, marca na terra, poeira, otimização, música e conquistas online) foi para a `main`; os avisos "não juntar na `main`" acima ficam vencidos. Autorização usada: o próximo envio precisa de outra. Servidor, voz, regras e versão da sala não mudaram, então `teco-sala` e `teco-voz` não precisam de nova publicação. As supremas seguem liberando também no "Mesmo celular". Para voltar atrás: `42de740`.
+
+### 2027-01-02 — Claude — ícone na tela inicial e tela cheia (branch `claude/laughing-tesla-c8n5ug`; **ainda não publicado**)
+
+Vinicius perguntou quanto custa um app pelo Expo (sem loja: R$ 0; Google US$ 25 uma vez; Apple US$ 99 por ano) e escolheu começar de graça pelo ícone. Entre sete opções, fechou na de três bolinhas.
+
+- `public/app.webmanifest` e `public/icone-*.png`; etiquetas em `rua.html`. Abre em `/rua.html`, tela cheia. `icone-recorte-512.png` tem mais margem, para o Android que corta em círculo.
+- O ícone é a própria cena do jogo: bolinhas transparente, laranja e vermelha em triângulo perto de x 25, z -180, no sol e com o risco do círculo atrás, renderizadas em 1024 px pelo `?debug`. Nada veio de fora.
+- **iPhone:** o jogo aberto pelo ícone guarda os dados separado do Safari. Quem já tem nick usa "Gerar código para outro celular" uma vez. Aberto pelo ícone, o jogo não lembra o endereço da sala: entra-se pelo código.
+- Sem modo offline.
+- **Ideias conversadas, só para pensar:** empréstimo de 1 a 3 bolinhas na sala para quem zerou, devolvendo o que der e sem dívida; rank por bolinhas ganhas jogando, com temporada mensal. As duas mexem no servidor. A chave `DONO` ainda não consta como criada.

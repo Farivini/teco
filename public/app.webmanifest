@@ -1,0 +1,19 @@
+{
+  "id": "/rua.html",
+  "name": "Teco — burquinha na rua",
+  "short_name": "Teco",
+  "description": "Burquinha de rua, no mesmo celular ou com os amigos pela internet.",
+  "lang": "pt-BR",
+  "start_url": "/rua.html",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#1b130d",
+  "theme_color": "#1b130d",
+  "categories": ["games"],
+  "icons": [
+    { "src": "/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icone-recorte-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
