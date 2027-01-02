@@ -1,4 +1,4 @@
-/** A roda tocando num bar lá adiante. Compõe e sintetiza no worker; aqui só enfileira os blocos e abaixa a música na hora do teco. */
+/** O funk de um baile lá adiante. Compõe e sintetiza no worker; aqui só enfileira os blocos e abaixa a música na hora do teco. */
 const KEY = 'teco.musica', AHEAD = 6, FADE = 1.2, PATIENCE = 15000;
 let ac: AudioContext | undefined, out: GainNode, dip: GainNode, worker: Worker | undefined, wanted = true, audible = true, here = true, waiting = false, asked = 0, next = 0, fresh = true, blocks = 0; const last = [0, 0];
 try { wanted = localStorage.getItem(KEY) !== '0'; } catch { /* sem armazenamento */ }
@@ -11,7 +11,7 @@ function pump() {
   if (worker && waiting && on() && performance.now() - asked > PATIENCE) { worker.terminate(); waiting = false; hire(); }
   if (!ac || !worker || waiting || !on() || next - ac.currentTime > AHEAD) return; waiting = true; asked = performance.now(); worker.postMessage({ semente });
 }
-function hire() { try { const w = worker = new Worker(new URL('./roda/worker.ts', import.meta.url), { type: 'module' }); w.onmessage = e => { if (worker === w) queue(e.data.l, e.data.r); }; w.onerror = e => { e.preventDefault(); w.terminate(); if (worker === w) worker = undefined; }; } catch { worker = undefined; } }
+function hire() { try { const w = worker = new Worker(new URL('./baile/worker.ts', import.meta.url), { type: 'module' }); w.onmessage = e => { if (worker === w) queue(e.data.l, e.data.r); }; w.onerror = e => { e.preventDefault(); w.terminate(); if (worker === w) worker = undefined; }; } catch { worker = undefined; } }
 function queue(l: Float32Array<ArrayBuffer>, r: Float32Array<ArrayBuffer>) {
   waiting = false; if (!ac) return; const n = l.length, buffer = ac.createBuffer(2, n + 1, 24000);
   // cada bloco começa na última amostra do anterior e leva uma de sobra: na troca não fica degrau, mesmo em 44,1 kHz

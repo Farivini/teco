@@ -476,4 +476,12 @@ Pedido de Vinicius: "pode fazer a ambientação e a batida deixe mais gostoso". 
 - **Testado:** navegador 31/31, regras e física 113/113, online com servidor local 2/2.
 - **Aviso falso de internet na prévia:** a Vercel injeta a barra de comentários (`vercel.live`) nas prévias, a CSP bloqueia e `rua.html` mostrava "A internet falhou". Agora só conta arquivo da mesma origem; há teste. Vinicius pediu PR para testar pela prévia.
 - **Revisão do Codex no PR #2 (procedente, corrigida):** o lugar da faísca era procurado no fim do quadro, depois de todos os passos da física; em celular lento o par já estava longe. Agora `main.ts` guarda as posições no passo do choque, sem mexer em `round.ts`. Teste com a física real: 24/24 certos; 50 ms depois, 22 errariam.
-- **Na lista, não feito:** marca da bolinha na terra e poeira boiando nos fachos. Vinicius pediu para aguardar funk, skins da mão, mão visível no online e conquistas.
+- **Na lista:** skins da mão, mão visível no online e conquistas.
+
+### 2027-01-02 — Claude — funk, marca na terra e poeira no sol (mesma branch, PR #2; **não juntar na `main`**)
+Vinicius: "Detalhes pequenos: marca da bolinha na terra e poeira boiando… pode fazer no funk, trocar essa música… mesma batida do CS… só que sem letra… já deram ok… não faça merge na principal ainda. Eu quero fazer com tudo já".
+- **Funk no lugar da roda de samba** (`src/street/baile/`): bateria eletrônica, atabaque, grave e tema, tudo sintetizado, 126 a 133 bpm, sem voz. É a levada do gênero, **não** a gravação nem cópia nota a nota do "Rap dos Terceiro": nenhum agente ouviu a faixa, e o projeto não importa áudio. Vinicius disse que tem autorização; o documento não está no repositório. `music.ts` (fila, botão, recuo no teco) não mudou. Murmúrio de gente mantido. A roda antiga está no histórico do Git e em `reference/trilha/`.
+- Medidas: 60 ms para cada 2,5 s de música; perto de -24 dB na saída do worker, com mais médio para o alto-falante do celular. Falta ouvir em aparelho real.
+- **Marca na terra** (chave `marca`, `marks.ts`): sulco raso no rastro e covinha na queda, 1.200 trechos que dão a volta; limpa em partida nova. Lê as posições da tela; não mexe na física.
+- **Poeira no sol** (chave `boia`): pontinhos nos fachos e nas manchas de luz. Com a tela parada, redesenha a uns 15 quadros por segundo só nos 25 s depois do último movimento, e desiste no aparelho que não dá conta (`Breath`). Não mexe para quem pede menos movimento.
+

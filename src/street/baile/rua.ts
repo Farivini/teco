@@ -1,6 +1,11 @@
-/** O bar lá adiante na rua: o salão, as fachadas, o ar e o vento, mais o murmúrio de gente e os copos. Tudo calculado. */
+/** O caminho do som do baile até a rua: as caixas, as fachadas, o ar e o vento, mais o murmúrio de gente e os copos. Tudo calculado. */
 export type Sorteio = { (): number; g(sd?: number): number; entre(a: number, b: number): number; um<T>(l: T[]): T };
 const TAU = Math.PI * 2;
+/** Sorteio com semente, só da música: nunca use o da partida. */
+export function sorteio(semente: number): Sorteio {
+  let a = semente >>> 0; const r = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  return Object.assign(r, { g: (sd = 1) => sd * Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(TAU * r()), entre: (x: number, y: number) => x + (y - x) * r(), um: <T>(l: T[]) => l[Math.floor(r() * l.length)] });
+}
 
 /** Transformada de Fourier de tamanho fixo (potência de dois), feita no próprio vetor. */
 export class Fourier {
@@ -32,19 +37,19 @@ function cauda(f: Fourier, sr: number, r: Sorteio, dur: number, rt: number, queb
   }
   let e = 0; for (const v of out) e += v * v; e = Math.sqrt(e); for (let i = 0; i < out.length; i++) out[i] /= e; return out;
 }
-/** Porta, esquina e ar tiram o brilho, mas fica a faixa que o alto-falante do celular toca. */
-const longe = (f: number) => -10 * Math.log10(1 + (150 / f) ** 4) - 10 * Math.log10(1 + (f / 1275) ** 2) - 10 * Math.log10(1 + (f / 2700) ** 4) + 1.5 * Math.exp(-((Math.log2(f / 650) / .8) ** 2));
+/** Esquina e ar tiram o brilho, o grave da caixa atravessa a rua, e sobra a faixa que o alto-falante do celular toca. */
+const longe = (f: number) => -10 * Math.log10(1 + (115 / f) ** 4) - 10 * Math.log10(1 + (f / 1900) ** 2) - 10 * Math.log10(1 + (f / 4200) ** 4) + 3 * Math.exp(-((Math.log2(f / 650) / .8) ** 2));
 
 /** Leva um som seco até a rua. Recebe blocos de `bloco` amostras e devolve os dois lados, sem emenda entre eles. */
 export class Rua {
   readonly bloco: number; private f: Fourier; private hr: Float64Array; private hi: Float64Array; private restoL: Float64Array; private restoR: Float64Array; private t = 0; private sr: number;
   constructor(sr: number, bloco: number, r: Sorteio) {
     this.sr = sr; this.bloco = bloco; const f = this.f = new Fourier(2 ** Math.ceil(Math.log2(bloco + 2.8 * sr))), n = f.n, zero = () => new Float64Array(n), folga = Math.round(.03 * sr);
-    // o salão do bar: quem está fora ouve bastante a sala
-    const sala = zero(), si = zero(), c1 = cauda(f, sr, r, .9, .55, 1800, .006), c2 = cauda(f, sr, r, 1.8, 1.1, 1500, .024); sala[folga] = .8; c1.forEach((v, i) => { sala[folga + i] += v * .5; });
+    // o paredão e o pátio em volta dele: eco curto, para a batida chegar inteira
+    const sala = zero(), si = zero(), c1 = cauda(f, sr, r, .9, .55, 1800, .006), c2 = cauda(f, sr, r, 1.8, 1.1, 1500, .024); sala[folga] = .8; c1.forEach((v, i) => { sala[folga + i] += v * .24; });
     const S = forma(f, sala, sr, longe); f.passa(S, si);
     // a rua: as fachadas dos dois lados devolvem o som várias vezes
-    const lado = (s: number) => { const h = zero(); h[0] = .8; for (const [ms, g] of [[19, .26], [43, .3], [71, .22], [112, .2], [168, .13], [239, .09]]) h[Math.round((ms + s * r.entre(-3, 3)) / 1000 * sr)] += g * .85 * (r() < .5 ? -1 : 1); c2.forEach((v, i) => { h[i] += v * .36; }); return h; };
+    const lado = (s: number) => { const h = zero(); h[0] = .8; for (const [ms, g] of [[19, .26], [43, .3], [71, .22], [112, .2], [168, .13], [239, .09]]) h[Math.round((ms + s * r.entre(-3, 3)) / 1000 * sr)] += g * .85 * (r() < .5 ? -1 : 1); c2.forEach((v, i) => { h[i] += v * .17; }); return h; };
     const a = lado(-1), b = lado(1), hr = this.hr = zero(), hi = this.hi = zero(); for (let i = 0; i < n; i++) { const m = (a[i] + b[i]) / 2; hr[i] = m + .5 * (a[i] - m); hi[i] = .86 * m + .5 * (b[i] - m); } // vem um pouco mais de um lado
     f.passa(hr, hi); for (let i = 0; i < n; i++) { const x = hr[i], y = hi[i]; hr[i] = x * S[i] - y * si[i]; hi[i] = x * si[i] + y * S[i]; }
     f.passa(hr, hi, true); const fim = n - bloco; for (let i = 0; i < n; i++) { const g = i < fim ? Math.min(1, (fim - i) / (.05 * sr)) : 0; hr[i] *= g; hi[i] *= g; } f.passa(hr, hi); // nada pode dar a volta no bloco

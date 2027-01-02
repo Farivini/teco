@@ -243,7 +243,7 @@ test('rua: nick estranho vira texto comum, cortado, e cabe no placar', async ({ 
   await page.locator('#reset').tap({ force: true }); await page.locator('[data-stake="3"]').tap(); await nick.fill('👨‍👩‍👧'.repeat(20)); await expect(nick).toHaveValue('👨‍👩‍👧'.repeat(12)); await go.tap(); await nick.fill('  \u202e\u200b '); await go.tap(); await expect(page.locator('#points .who')).toHaveText(['👨‍👩‍👧'.repeat(12), 'Jogador 2']); await fits();
   await page.locator('#reset').tap({ force: true }); await page.locator('[data-stake="3"]').tap(); await nick.fill('Vini'); await go.tap(); await nick.fill('vini'); await go.tap(); await expect(page.locator('#points .who')).toHaveText(['Vini', 'vini 2']); expect(errors).toEqual([]); await page.close();
 });
-test('rua: a roda do bar começa no primeiro toque, recua no teco e tem botão próprio, que fica guardado', async ({ browser }) => {
+test('rua: o funk começa no primeiro toque, recua no teco e tem botão próprio, que fica guardado', async ({ browser }) => {
   test.setTimeout(150_000);
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), button = page.locator('#music');
   const music = () => page.evaluate(() => (window as unknown as { teco: { music(): { blocks: number; ahead: number; dip: number; level: number; failed: boolean; context?: string } } }).teco.music());

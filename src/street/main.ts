@@ -23,6 +23,7 @@ import { calm, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
 import * as music from './music.ts';
 import { causticMap, Dust, LOOK, punch, Spark, spring, sunShafts, Trail } from './fx.ts';
+import { Breath, Marks, Motes } from './marks.ts';
 import { on } from './fx-keys.ts';
 import { createSpectatorLabels } from './spectator.ts';
 import { createWatchCamera } from './watch.ts';
@@ -70,8 +71,9 @@ async function run() {
   scene.add(createGround(), createScenery(coarse)); if (on('rua')) scene.add(createProps(coarse));
   const dust = on('poeira') ? new Dust() : null; if (dust) scene.add(dust.mesh);
   const trail = on('rastro') ? new Trail() : null; if (trail) scene.add(trail.mesh); if (on('fachos')) scene.add(sunShafts());
+  const marks = on('marca') ? new Marks() : null, motes = on('boia') ? new Motes() : null, breath = new Breath(); if (marks) scene.add(marks.mesh); if (motes) scene.add(motes.mesh);
   /** Batida: `brake` segura a cena por uns quadros no choque forte; `knock` balança a câmera de leve. Só na tela: a simulação anda nos mesmos passos. */
-  const spark = on('batida') ? new Spark() : null, still = matchMedia('(prefers-reduced-motion:reduce)'); let brake = 0, braked = 0, knock = 0, knockAt = 0; if (spark) scene.add(spark.mesh);
+  const spark = on('batida') ? new Spark() : null, still = matchMedia('(prefers-reduced-motion:reduce)'); let brake = 0, braked = 0, knock = 0, knockAt = 0, aired = 0; if (spark) scene.add(spark.mesh);
   done('street'); await nextFrame();
   const skin = { fillDir: { value: new THREE.Vector3(-.50, .74, .45).normalize() }, armAxis: { value: ARM_AXIS }, wristAt: { value: WRIST_AT }, fillPower: { value: .25 } };
   const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), grain, false);
@@ -389,16 +391,16 @@ async function run() {
     const kick = spark && phase === 'fly' && !still.matches ? spring((now - since) / 1000) * (.35 + .65 * power) : 0; wrist.position.z += 1.5 * kick; wrist.position.y += .45 * Math.abs(kick); wrist.rotation.x = .07 * kick; if (phase === 'fly' && now - since < 700) shadows = true;
 
     // Bolinhas: da simulação enquanto há um teco em curso, da partida no resto do tempo
-    balls.forEach(m => m.mesh.visible = false);
+    balls.forEach(m => m.mesh.visible = false); marks?.ground(match.seed);
     if (round) {
       // Na mão ela tem o tamanho da pegada; em voo chega ao tamanho de jogo, igual ao das burquinhas comuns.
-      const grown = clamp((now - since) / 160), live = round, moving = phase === 'fly' && brake <= 0; if (moving) trail?.begin(dt); else if (phase !== 'fly') trail?.clear();
+      const grown = clamp((now - since) / 160), live = round, moving = phase === 'fly' && brake <= 0; if (moving) trail?.begin(dt); else if (phase !== 'fly') { trail?.clear(); marks?.lift(); }
       match.ids.forEach((id, body) => {
         const { mesh } = balls[id], p = live.position(body), q = live.bodies[body].rotation(); mesh.visible = true; mesh.position.set(p.x, p.y, p.z); mesh.quaternion.set(q.x, q.y, q.z, q.w).multiply(spin[id]);
-        if (moving) { dust?.watch(id, mesh.position, live.radii[body], height(p.x, p.z), dt); trail?.watch(id, mesh.position, live.radii[body], balls[id].tint); }
+        if (moving) { dust?.watch(id, mesh.position, live.radii[body], height(p.x, p.z), dt); trail?.watch(id, mesh.position, live.radii[body], balls[id].tint); marks?.watch(id, mesh.position, live.radii[body]); }
         mesh.scale.setScalar(body || phase !== 'fly' ? live.radii[body] : shooterRadius + (live.radii[0] - shooterRadius) * grown);
       }); if (moving) trail?.end();
-    } else { trail?.clear();
+    } else { trail?.clear(); marks?.lift();
       const ground = (id: number, x: number, z: number, r: number) => { const { mesh } = balls[id]; mesh.visible = true; mesh.position.set(x, height(x, z) + r, z); mesh.scale.setScalar(r); };
       for (const m of match.inRing) ground(match.players + m.id, m.x, m.z, m.radius);
       const held = aiming || phase === 'return'; match.rest.forEach((s, p) => { if (s && !(held && p === match.who)) ground(p, s.x, s.z, match.shooter(p).body.radius); });
@@ -458,7 +460,8 @@ async function run() {
       before = now; const missing = toBuild.length; if (!picker.busy) build(); picker.tick(now, missing !== toBuild.length); requestAnimationFrame(frame); return;
     }
     const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); shop.pause(phase === 'charge' || phase === 'flick' || phase === 'fly'); update(now, dt); place(now, dt); if (dust?.tick(dt)) dirty = true; if (spark?.tick(dt)) dirty = true;
-    if (dirty) {
+    if (dirty) breath.touch(now); const air = !!motes && !still.matches && phase !== 'menu' && breath.due(now, passed), own = !dirty && air; if (own) dirty = true;
+    if (dirty) { breath.did(now, own); motes?.tick(Math.min(.1, (now - aired) / 1000), renderer.domElement.height, camera.fov); aired = now;
       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
       renderer.render(scene, camera);
       if (phase === 'charge' || phase === 'fly' || phase === 'return') pace.push(dt * 1000);

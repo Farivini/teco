@@ -158,7 +158,7 @@ export class Trail {
 }
 
 /** Fachos de sol que passam pela copa, ao fundo: [x, z, largura, altura, força], em cm. Parados, numa só chamada de desenho. */
-const SHAFTS = [[-95, -560, 20, 330, .7], [-40, -610, 34, 360, 1], [35, -540, 16, 330, .8], [95, -600, 40, 380, 1], [165, -560, 18, 340, .8], [235, -620, 36, 380, .9]] as const;
+export const SHAFTS = [[-95, -560, 20, 330, .7], [-40, -610, 34, 360, 1], [35, -540, 16, 330, .8], [95, -600, 40, 380, 1], [165, -560, 18, 340, .8], [235, -620, 36, 380, .9]] as const;
 export function sunShafts() {
   const g = quads(SHAFTS.length); g.setAttribute('at', new THREE.InstancedBufferAttribute(new Float32Array(SHAFTS.flatMap(([x, z, w, h]) => [x, z, w, h])), 4)); g.setAttribute('force', new THREE.InstancedBufferAttribute(new Float32Array(SHAFTS.map(s => s[4])), 1));
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
