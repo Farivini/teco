@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanNick, namesOf, NICK, recall, remember, STARTERS, type Profile } from '../src/street/profile.ts';
+import { cleanNick, conquest, namesOf, NICK, recall, remember, STARTERS, type Profile } from '../src/street/profile.ts';
 import { change } from '../src/street/purse.ts';
 import { note, outfits, SHOOTERS, shooterOf, SUPREMAS } from '../src/street/shooters.ts';
 
@@ -29,4 +29,10 @@ test('cores: legíveis no cartão escuro, e a mesma jogadeira nunca sai igual pa
   const light = (hex: string) => { const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; }, contrast = (a: string, b: string) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
   for (const a of [...SHOOTERS, ...SUPREMAS]) { assert.equal(note(a), 80); for (const ink of [a.ink, a.spare.ink]) assert.ok(contrast(ink, '#2a241d') >= 4.5, `${a.id} ${ink}: ${contrast(ink, '#2a241d').toFixed(1)}`); const same = outfits([a.id, a.id]); assert.equal(same[0].look, a.look); assert.notEqual(same[1].ink, same[0].ink); assert.notDeepEqual(same[1].look, same[0].look); assert.equal(same[1].look.kind, a.look.kind); }
   assert.deepEqual(outfits(['olho', 'acinho']).map(o => o.ink), [shooterOf('olho').ink, shooterOf('acinho').ink]);
+});
+
+test('conquista online: avisa a suprema só na vitória que a liberou e conta quanto falta', () => {
+  assert.deepEqual(conquest(0, false), { next: 'Faltam 3 vitórias online para você liberar a Boitatá.' }); assert.deepEqual(conquest(2, true), { next: 'Falta 1 vitória online para você liberar a Boitatá.' });
+  assert.deepEqual(conquest(3, true), { freed: 'Boitatá', next: 'Faltam 4 vitórias online para você liberar a Boca da Noite.' }); assert.equal(conquest(3, false).freed, undefined); assert.equal(conquest(7, true).freed, 'Boca da Noite');
+  assert.deepEqual(conquest(15, true), { freed: 'Trovoada' }); assert.deepEqual(conquest(40, true), {});
 });

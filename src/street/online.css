@@ -22,7 +22,7 @@
 .online-messages{height:clamp(76px,22dvh,220px);overflow:auto;background:#0e0c09;border:1px solid #59422b;border-radius:.5rem;padding:.5rem;overscroll-behavior:contain}
 .online-messages p{font-weight:500;margin:0 0 .35rem;word-break:break-word}.online-messages b{color:#ffd88b}
 .online-chat-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem;position:sticky;bottom:0;background:#17120d}
-.online-result p{margin:.35rem 0}.online-result:empty{display:none}
+.online-result p{margin:.35rem 0}.online-result:empty{display:none}.online-prize{color:#8fd0ff;font-weight:700}
 .online-deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.55rem}.online-deck small{display:block;font-size:.7rem;margin-top:.35rem}
 .online-toast{position:fixed;z-index:40;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:.7rem 1rem;width:max-content;max-width:90vw;color:#ffe3ab;background:#1b130deb;border:1px solid #a98249;border-radius:1rem;font:700 .9rem/1.3 system-ui,sans-serif;overflow-wrap:anywhere;pointer-events:none}
 @media(max-height:470px){.online-layer{place-items:start center}.online-panel{max-height:none}.online-messages{height:85px}}

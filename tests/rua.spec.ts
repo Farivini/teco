@@ -246,9 +246,14 @@ test('rua: nick estranho vira texto comum, cortado, e cabe no placar', async ({ 
 test('rua: o funk começa no primeiro toque, recua no teco e tem botão próprio, que fica guardado', async ({ browser }) => {
   test.setTimeout(150_000);
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }), errors = await open(page, '&debug'), button = page.locator('#music');
-  const music = () => page.evaluate(() => (window as unknown as { teco: { music(): { blocks: number; ahead: number; dip: number; level: number; failed: boolean; context?: string } } }).teco.music());
-  await page.evaluate(() => (window as unknown as { teco: { turn(): void } }).teco.turn()); expect((await music()).blocks).toBe(0); await expect(button).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('#high').tap(); await expect.poll(async () => (await music()).blocks, { timeout: 30_000 }).toBeGreaterThan(1); expect(await music()).toMatchObject({ failed: false, context: 'running' });
+  const music = () => page.evaluate(() => { const { song, loop, ...s } = (window as unknown as { teco: { music(): { song?: AudioBuffer; loop: [number, number]; dip: number; level: number; context?: string } } }).teco.music(); return { ...s, ready: !!song }; });
+  await page.evaluate(() => (window as unknown as { teco: { turn(): void } }).teco.turn()); expect((await music()).ready).toBe(false); await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#high').tap(); await expect.poll(async () => (await music()).ready, { timeout: 30_000 }).toBe(true); expect((await music()).context).toBe('running');
+  // a volta inteira cabe no arquivo, não estoura, não tem silêncio e, na emenda, o que vem depois do fim é igual ao que vem depois do começo
+  const sound = await page.evaluate(() => { const { song, loop: [from, length] } = (window as unknown as { teco: { music(): { song: AudioBuffer; loop: [number, number] } } }).teco.music(), x = song.getChannelData(0), rate = song.sampleRate, a = Math.round(from * rate), n = Math.round(length * rate), w = Math.round(.2 * rate); let peak = 0, quiet = 1, ab = 0, aa = 0, bb = 0;
+    for (const v of x) peak = Math.max(peak, Math.abs(v)); for (let i = a; i + rate <= a + n; i += rate) { let e = 0; for (let j = 0; j < rate; j++) e += x[i + j] ** 2; quiet = Math.min(quiet, Math.sqrt(e / rate)); } for (let i = 0; i < w; i++) { ab += x[a + i] * x[a + n + i]; aa += x[a + i] ** 2; bb += x[a + n + i] ** 2; }
+    return { spare: song.duration - from - length, exact: Math.abs(length * rate - n), peak, quiet, seam: ab / Math.sqrt(aa * bb) }; });
+  expect(sound.spare).toBeGreaterThan(.2); expect(sound.exact).toBeLessThan(1e-6); expect(sound.peak).toBeLessThan(1.05); expect(sound.quiet).toBeGreaterThan(.02); expect(sound.seam).toBeGreaterThan(.98);
   // o recuo começa quando a bolinha sai e dura poucos segundos: anota o menor volume, para máquina lenta não olhar cedo nem tarde
   await page.evaluate(() => { const w = window as unknown as { teco: { music(): { dip: number } }; low: number }; w.low = 1; setInterval(() => { w.low = Math.min(w.low, w.teco.music().dip); }, 50); });
   await flick(page, .5); await expect.poll(() => page.evaluate(() => (window as unknown as { low: number }).low), { timeout: 15_000 }).toBeLessThan(.3); await expect.poll(async () => (await music()).dip, { timeout: 30_000 }).toBeGreaterThan(.9);
@@ -268,16 +273,12 @@ test('rua: a guarda da página barra script de fora e conversa com outro endere�
   await page.evaluate(() => { (window as unknown as { tecoFail(t: string): void }).tecoFail('teste'); (window as unknown as { antes: boolean }).antes = true; }); await page.locator('#retry').click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { antes?: boolean }).antes).catch(() => true), { timeout: 30_000 }).toBeUndefined(); await page.close();
 });
-test('rua: a música volta mesmo se o celular travado levar junto quem a compõe', async ({ browser }) => {
-  test.setTimeout(120_000); const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
-  // O compositor morre calado: recebe o pedido e nunca mais responde.
-  await page.addInitScript(() => { const w = window as unknown as { mudo: boolean; musicos: number }, ask = Worker.prototype.postMessage, Real = Worker; w.musicos = 0; const dead = new WeakSet<Worker>();
-    window.Worker = class extends Real { constructor(u: string | URL, o?: WorkerOptions) { super(u, o); if (String(u).includes('worker-')) w.musicos++; } } as typeof Worker;
-    Worker.prototype.postMessage = function (this: Worker, ...a: unknown[]) { if (a[0] && typeof a[0] === 'object' && 'semente' in a[0]) { if (w.mudo) { dead.add(this); w.mudo = false; } if (dead.has(this)) return; } (ask as (...x: unknown[]) => void).apply(this, a); }; });
-  await open(page, '&debug'); const music = () => page.evaluate(() => ({ ...(window as unknown as { teco: { music(): { blocks: number; ahead: number; context?: string } } }).teco.music(), players: (window as unknown as { musicos: number }).musicos }));
-  await page.locator('#sound').tap(); await page.locator('#sound').tap(); await expect.poll(async () => (await music()).blocks, { timeout: 30_000 }).toBeGreaterThan(1); const before = await music();
-  await page.evaluate(() => { (window as unknown as { mudo: boolean }).mudo = true; }); await expect.poll(async () => (await music()).ahead, { timeout: 40_000 }).toBeLessThan(0); expect((await music()).blocks).toBeLessThanOrEqual(before.blocks + 1); expect((await music()).players).toBe(1);
-  await page.waitForTimeout(15_500); await page.touchscreen.tap(196, 8); await expect.poll(async () => (await music()).ahead, { timeout: 20_000 }).toBeGreaterThan(0); expect((await music()).players).toBe(2); await page.close();
+test('rua: sem internet na hora da música o jogo segue, e ela chega num toque depois', async ({ browser }) => {
+  test.setTimeout(120_000); const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true }); let asked = 0;
+  await page.route('**/musica-*.mp3', r => ++asked === 1 ? r.abort() : r.continue());
+  await open(page, '&debug'); const ready = () => page.evaluate(() => !!(window as unknown as { teco: { music(): { song?: AudioBuffer } } }).teco.music().song); expect(asked).toBe(0);
+  await page.locator('#sound').tap(); await expect.poll(() => asked, { timeout: 15_000 }).toBe(1); await page.locator('#sound').tap(); await page.waitForTimeout(8500); expect(await ready()).toBe(false);
+  await page.touchscreen.tap(196, 8); await expect.poll(ready, { timeout: 20_000 }).toBe(true); expect(asked).toBe(2); await page.close();
 });
 test('rua: aviso de internet só para arquivo do jogo, não para script de fora bloqueado pela guarda', async ({ page, baseURL }) => {
   const shown = async () => page.evaluate(() => (window as unknown as { telas: string[] }).telas);

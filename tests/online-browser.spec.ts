@@ -51,6 +51,7 @@ test('online: sala por link, chat texto, cinco lugares, teco e revanche', async(
     a.once('dialog',d=>void d.dismiss());await a.locator('#reset').tap({force:true});await expect(a.locator('body')).toHaveClass(/online/); // um toque sem querer não tira ninguém
     a.once('dialog',d=>void d.accept());await a.locator('#reset').tap({force:true});
     await expect(b.locator('.online-result')).toContainText(/ganhou|Empate/,{timeout:90000});
+    await expect(b.locator('.online-result')).toContainText(/Faltam? \d+ vitórias? online para você liberar a Boitatá|Amistoso/);
     await b.getByRole('button',{name:'Jogar de novo'}).tap();await expect(b.getByRole('log')).toBeVisible();
     expect(errors).toEqual([]);
   }finally{for(const s of sockets)s.terminate();await a.close();await b.close();}

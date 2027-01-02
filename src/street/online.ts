@@ -1,5 +1,5 @@
 import './online.css';
-import { cleanNick, type Profile } from './profile.ts';
+import { cleanNick, conquest, type Profile } from './profile.ts';
 import { SHOOTERS, SUPREMAS, type ShooterId } from './shooters.ts';
 import { VERSION } from './version.ts';
 import type { Snapshot, Shot, Fact } from './match.ts';
@@ -189,6 +189,11 @@ export function createOnline(callbacks:Callbacks){
       const snap=s.snapshot, totals=s.players.map((_,i)=>snap?.marbles.filter(m=>m.place==='bag'&&m.holder===i).length??0), active=totals.map((v,i)=>snap?.departed.includes(i)?-1:v), high=Math.max(...active), winners=active.flatMap((v,i)=>v===high&&v>=0?[s.players[i].nick]:[]);
       parts.result.append(el('h2','',winners.length===1?winners[0]+' ganhou!':'Empate!'),...s.players.map((p,i)=>el('p','',p.nick+': '+totals[i]+' na partida · saquinho '+p.bag)));
       if(s.friendly)parts.result.append(el('p','','Amistoso: saquinhos e vitórias não mudaram.'));
+      else{
+        const champion=winners.length===1?s.players.find(p=>p.nick===winners[0]):undefined, freed=champion&&conquest(champion.wins,true).freed, next=mine&&conquest(mine.wins,false).next;
+        if(freed)parts.result.append(el('p','online-prize',champion!.nick+' liberou a suprema '+freed+'!'));
+        if(next)parts.result.append(el('p','',next));
+      }
     }
     const scrolled=parts.chat.scrollHeight-parts.chat.scrollTop-parts.chat.clientHeight<60;
     parts.chat.replaceChildren(...(s.chat||[]).slice(-50).map(c=>{const line=el('p');line.append(el('b','',c.nick+': '),document.createTextNode(c.text));return line;}));

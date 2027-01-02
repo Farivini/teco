@@ -7,7 +7,7 @@ POC jogável de burquinha em 3D, para avaliar se conseguimos reproduzir a sensa�
 
 ## Acordos técnicos
 - Renderização Three.js / GLSL, física Rapier determinística, TypeScript e Vite sobre Node.js. Interface SVG/CSS e sons WebAudio.
-- Construir os visuais por código. Não importar texturas, fotos, modelos, áudio ou outros assets. A animação da mão deve ser tridimensional e mostrar a pegada real.
+- Construir os visuais por código. Não importar texturas, fotos, modelos, áudio ou outros assets. Exceção pedida por Vinicius em 02/01/2027: a música `src/street/musica.mp3`. A animação da mão deve ser tridimensional e mostrar a pegada real.
 - Priorizar fluidez em celular e alternativas de qualidade visual. Suportar retrato e paisagem.
 - Usar a mesma matriz de alturas para malha e colisor. Testar atrito, relevo, pedras, colisões e CCD sob força máxima.
 - Preservar a aparência das bolinhas e o comportamento já aprovado; alterações pontuais com regressões testadas. A V1 é referência histórica; suas bibliotecas e logs antigos não são usados pelo build novo.
@@ -497,3 +497,14 @@ Vinicius: "a poeira parece mais vagalume ou algo espectral… deu umas engasgada
 - **Sombra** só é refeita no voo enquanto a mão aparece. **Música:** a banda não compõe com a bolinha andando, a não ser que restem menos de 2 s na fila (`rest` em `music.ts`).
 - **Testado:** navegador 32/32 (2 pulados de costume), regras, física e som 119/119, online com servidor local 2/2.
 - Ferramentas de medida ficaram fora do repositório. **Falta:** celular real; aqui não há placa de vídeo.
+
+### 2027-01-02 — Claude — a batida que Vinicius mandou e conquistas online (mesma branch, PR #2; **não juntar na `main`**)
+
+Vinicius mandou o áudio "batida-sem-voz-a-partir-3s" e disse: "Essa música mais baixinho"; conquistas só com vitória online: "sim"; "Sua mão" e mão visível na sala: "guarde mais pra frente".
+
+- **Música:** `src/street/musica.mp3` (300 KB) substitui o funk feito por código (`baile/`, que fica no histórico do Git). `reference/trilha/prepara.ts` corta uma volta de 37,17 s sem emenda a partir dos 3,5 s, passa pela rua (`rua.ts`, mesmo efeito de longe) e põe o murmúrio. O áudio original não está no repositório. Volume: `VOLUME` em `music.ts`; está uns 6 dB abaixo do funk anterior.
+- **Tocador** (`music.ts`): baixa só depois do primeiro toque, tenta de novo se a internet falhar e dá voltas sozinho. Não há mais compositor trabalhando durante o jogo.
+- **Direitos:** Vinicius diz que tem a autorização; não há documento no repositório. **Guardar por escrito antes de vender qualquer coisa no jogo.** O repositório é público, então o arquivo fica visível para todos.
+- **Conquistas:** o servidor já contava só vitória online. Agora o fim da partida online avisa a suprema liberada e quantas vitórias faltam para a próxima (`conquest` em `profile.ts`). Sem mudança no servidor. No "Mesmo celular", as supremas continuam liberando com as vitórias do aparelho, até Vinicius dizer o contrário.
+- **Guardado para depois:** "Sua mão" e mão dos outros na sala de espera.
+- **Testado:** navegador 32/32 (2 pulados de costume), regras e física 116/116, online com servidor local 2/2. **Falta:** ouvir em celular real.

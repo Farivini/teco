@@ -27,3 +27,8 @@ export function recall(players = 2, stakes = [3, 4, 7]): Last | null {
   } catch { return null; }
 }
 export function remember(last: Last) { try { localStorage.setItem(KEY, JSON.stringify(last)); } catch { /* sem armazenamento */ } }
+/** Conquista online: a suprema que esta vitória acabou de liberar, ou quantas faltam para a próxima. Só o servidor conta essas vitórias. */
+export function conquest(wins: number, won: boolean): { freed?: string; next?: string } {
+  const freed = won ? SUPREMAS.find(s => s.wins === wins)?.name : undefined, next = SUPREMAS.find(s => s.wins! > wins), left = next ? next.wins! - wins : 0;
+  return { ...(freed && { freed }), ...(next && { next: `${left === 1 ? 'Falta 1 vitória' : `Faltam ${left} vitórias`} online para você liberar a ${next.name}.` }) };
+}

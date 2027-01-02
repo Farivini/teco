@@ -462,7 +462,7 @@ async function run() {
     if (picker.open) { // as mãos continuam chegando atrás das cartinhas, mas nunca com o dedo arrastando
       before = now; const missing = toBuild.length; if (!picker.busy) build(); picker.tick(now, missing !== toBuild.length); requestAnimationFrame(frame); return;
     }
-    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); { const rolling = phase === 'charge' || phase === 'flick' || phase === 'fly'; shop.pause(rolling); music.rest(rolling); } update(now, dt); place(now, dt); if (dust?.tick(dt)) dirty = true; if (spark?.tick(dt)) dirty = true;
+    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); shop.pause(phase === 'charge' || phase === 'flick' || phase === 'fly'); update(now, dt); place(now, dt); if (dust?.tick(dt)) dirty = true; if (spark?.tick(dt)) dirty = true;
     if (dirty) { if (!still.matches) motes?.tick(Math.min(.05, (now - aired) / 1000), renderer.domElement.height, camera.fov); aired = now;
       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
       renderer.render(scene, camera);
