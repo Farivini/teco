@@ -484,4 +484,4 @@ Vinicius: "Detalhes pequenos: marca da bolinha na terra e poeira boiando… pode
 - Medidas: 60 ms para cada 2,5 s de música; perto de -24 dB na saída do worker, com mais médio para o alto-falante do celular. Falta ouvir em aparelho real.
 - **Marca na terra** (chave `marca`, `marks.ts`): sulco raso no rastro e covinha na queda, 1.200 trechos que dão a volta; limpa em partida nova. Lê as posições da tela; não mexe na física.
 - **Poeira no sol** (chave `boia`): pontinhos nos fachos e nas manchas de luz. Com a tela parada, redesenha a uns 15 quadros por segundo só nos 25 s depois do último movimento, e desiste no aparelho que não dá conta (`Breath`). Não mexe para quem pede menos movimento.
-
+- **Testado:** navegador 32/32 (2 pulados de costume), regras, física e som 119/119, online com servidor local 2/2. Custo por quadro sem placa de vídeo: nenhuma diferença medida. **Falta:** som, peso e bateria em celular real.
