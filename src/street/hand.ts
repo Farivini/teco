@@ -667,6 +667,8 @@ export class StreetHand {
     const skin = new THREE.SkinnedMesh(geometry, this.material); skin.add(bones[0]); skin.updateMatrixWorld(true); skin.bind(new THREE.Skeleton(bones));
     // Quem faz a sombra é uma cópia com poucos triângulos, que não aparece na imagem: a sombra é refeita a cada quadro.
     const caster = new THREE.SkinnedMesh(rough, this.unseen); caster.bind(skin.skeleton, skin.bindMatrix); caster.castShadow = true;
+    // este molde só existe para a sombra: na imagem ele não gasta um triângulo
+    rough.setDrawRange(0, 0); caster.onBeforeShadow = () => rough.setDrawRange(0, Infinity); caster.onAfterShadow = () => rough.setDrawRange(0, 0);
     const nails = plates.map(n => { const mesh = new THREE.SkinnedMesh(n.geometry, this.nail); mesh.bind(skin.skeleton, skin.bindMatrix); return mesh; });
     for (const mesh of [skin, ...nails]) mesh.receiveShadow = true;
     for (const mesh of [skin, caster, ...nails]) { mesh.frustumCulled = false; mesh.boundingSphere = around(mesh.geometry); group.add(mesh); }

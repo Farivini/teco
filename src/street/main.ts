@@ -23,7 +23,7 @@ import { calm, FULL, sway } from './nerve.ts';
 import * as sound from './sound.ts';
 import * as music from './music.ts';
 import { causticMap, Dust, LOOK, punch, Spark, spring, sunShafts, Trail } from './fx.ts';
-import { Breath, Marks, Motes } from './marks.ts';
+import { Marks, Motes } from './marks.ts';
 import { on } from './fx-keys.ts';
 import { createSpectatorLabels } from './spectator.ts';
 import { createWatchCamera } from './watch.ts';
@@ -71,9 +71,9 @@ async function run() {
   scene.add(createGround(), createScenery(coarse)); if (on('rua')) scene.add(createProps(coarse));
   const dust = on('poeira') ? new Dust() : null; if (dust) scene.add(dust.mesh);
   const trail = on('rastro') ? new Trail() : null; if (trail) scene.add(trail.mesh); if (on('fachos')) scene.add(sunShafts());
-  const marks = on('marca') ? new Marks() : null, motes = on('boia') ? new Motes() : null, breath = new Breath(); if (marks) scene.add(marks.mesh); if (motes) scene.add(motes.mesh);
-  /** Batida: `brake` segura a cena por uns quadros no choque forte; `knock` balança a câmera de leve. Só na tela: a simulação anda nos mesmos passos. */
-  const spark = on('batida') ? new Spark() : null, still = matchMedia('(prefers-reduced-motion:reduce)'); let brake = 0, braked = 0, knock = 0, knockAt = 0, aired = 0; if (spark) scene.add(spark.mesh);
+  const marks = on('marca') ? new Marks() : null, motes = on('boia') ? new Motes() : null; if (marks) scene.add(marks.mesh); if (motes) scene.add(motes.mesh);
+  /** Batida: `brake` é o que falta da câmera lenta curtinha do choque forte (o filme desacelera e volta, nunca para); `knock` balança a câmera de leve. Só na tela: a simulação anda nos mesmos passos. */
+  const spark = on('batida') ? new Spark() : null, still = matchMedia('(prefers-reduced-motion:reduce)'); let brake = 0, braked = 0, knock = 0, knockAt = 0, aired = 0, flow = 0; if (spark) scene.add(spark.mesh);
   done('street'); await nextFrame();
   const skin = { fillDir: { value: new THREE.Vector3(-.50, .74, .45).normalize() }, armAxis: { value: ARM_AXIS }, wristAt: { value: WRIST_AT }, fillPower: { value: .25 } };
   const hand = new StreetHand(skinMaterial(skin), nailMaterial(skin), grain, false);
@@ -101,6 +101,7 @@ async function run() {
   /** Dedo na tela: girando o corpo ou puxando a mão. `cock` é quanto o dedão está armado. */
   let mode: 'look' | 'pull' = 'look', finger: Pull | undefined, cock = 0, notch = 0, snapping = 55;
   let help = false; try { help = localStorage.getItem('teco.ajuda') === '1'; } catch { /* sem armazenamento */ }
+  let smooth = true, handSeen = true; const SLOW = .15;
   let angle = 0, press = 0, pressAngle = 0, downX = 0, downY = 0, power = 0, since = 0, before = 0, acc = 0, pointer: number | null = null, dirty = true, shadows = true, clearAt = 0, ratio = 1;
   /** Segundos de partida, fora o tira-início, o menu e o jogo minimizado. No zero, o teco da vez é o último. */
   const LIMIT = Number(query.get('tempo')) || 600; let left = LIMIT, called = false;
@@ -335,10 +336,10 @@ async function run() {
   /** Giro de cada bolinha quando o teco começou: a simulação parte sempre do zero. */
   let spin = balls.map(() => new THREE.Quaternion());
   const glassOf = (body: number) => { const p = round!.position(body); return { p: new THREE.Vector3(p.x, p.y, p.z), r: round!.radii[body], v: round!.speed(body), tint: balls[match.ids[body]].tint }; };
-  /** Choque de vidro com vidro: faísca, e no forte a cena segura um instante. Uma freada por vez, para o bolo de batidas não engasgar. */
+  /** Choque de vidro com vidro: faísca, e no forte uma câmera lenta curtinha, só no aparelho que está rodando liso. Uma por vez, para o bolo de batidas não engasgar. */
   function strike(speed: number, now: number, seen: ReturnType<typeof glassOf>[]) {
     const k = punch(speed); if (!spark || !k) return; spark.glass(seen, k);
-    if (still.matches || k < .25 || now - braked < 450) return; brake = .022 + .038 * k; braked = knockAt = now; knock = k;
+    if (still.matches || k < .25 || now - braked < 450) return; braked = knockAt = now; knock = k; if (smooth) brake = SLOW;
   }
   function update(now: number, dt: number) {
     if (phase === 'aim' || phase === 'charge') {
@@ -357,7 +358,7 @@ async function run() {
         balls.forEach((m, i) => spin[i].copy(m.mesh.quaternion)); round = match.fire(angle + shake, power, firm, standing[match.who], held[match.who], lean); sound.flick(power); dust?.flick(standing[match.who], origin.x, height(origin.x, origin.z), origin.z, power, angle); phase = 'fly'; since = now; acc = 0; hud(); }
     } else if (phase === 'sent' && now - since > 4000) { if (network?.deadline && !network.pending && mine()) { phase = 'aim'; hud(); } // a sala não respondeu: o teco não saiu
     } else if (phase === 'fly' && round) {
-      dirty = true; if (brake > 0) brake -= dt; else acc += dt;
+      dirty = true; brake = Math.max(0, brake - dt); acc += flow = dt * (1 - .62 * (brake / SLOW) ** .7 * knock);
       // o lugar da batida é o do passo em que ela aconteceu: no fim do quadro as duas já podem estar longe
       let peak = 0, seen: ReturnType<typeof glassOf>[] = [];
       while (acc >= TICK && round.running) { const from = round.hits.length; round.step(); acc -= TICK; if (spark) for (const h of round.hits.slice(from)) if (h.type === 'glass' && h.speed > peak) { peak = h.speed; if (punch(peak)) seen = match.ids.map((_, body) => glassOf(body)); } }
@@ -388,16 +389,16 @@ async function run() {
     const low = canvas.clientHeight > canvas.clientWidth ? LOW : LOW_WIDE, view = { eye: mix(low.eye, HIGH.eye, ease(tall)), back: mix(low.back, HIGH.back, ease(tall)), pitch: mix(low.pitch, HIGH.pitch, ease(tall)) }, slide = away < 1 ? view.back * Math.tan(shake) * (1 - away) : 0, drawn = .7 * bend;
     wrist.position.set(9 * away + tremble + slide, -4.5 * away, 20 * away + drawn); hand.root.visible = away < .995 && own;
     // a mão sente o teco: recua, sobe um nada e assenta, como mola
-    const kick = spark && phase === 'fly' && !still.matches ? spring((now - since) / 1000) * (.35 + .65 * power) : 0; wrist.position.z += 1.5 * kick; wrist.position.y += .45 * Math.abs(kick); wrist.rotation.x = .07 * kick; if (phase === 'fly' && now - since < 700) shadows = true;
+    const kick = spark && phase === 'fly' && !still.matches ? spring((now - since) / 1000) * (.35 + .65 * power) : 0; wrist.position.z += 1.5 * kick; wrist.position.y += .45 * Math.abs(kick); wrist.rotation.x = .07 * kick; if (phase === 'fly' && (hand.root.visible || handSeen)) shadows = true; handSeen = hand.root.visible; // foi embora: mais uma vez, para a sombra sair do chão
 
     // Bolinhas: da simulação enquanto há um teco em curso, da partida no resto do tempo
     balls.forEach(m => m.mesh.visible = false); marks?.ground(match.seed);
     if (round) {
       // Na mão ela tem o tamanho da pegada; em voo chega ao tamanho de jogo, igual ao das burquinhas comuns.
-      const grown = clamp((now - since) / 160), live = round, moving = phase === 'fly' && brake <= 0; if (moving) trail?.begin(dt); else if (phase !== 'fly') { trail?.clear(); marks?.lift(); }
+      const grown = clamp((now - since) / 160), live = round, moving = phase === 'fly'; if (moving) trail?.begin(flow); else if (phase !== 'fly') { trail?.clear(); marks?.lift(); }
       match.ids.forEach((id, body) => {
         const { mesh } = balls[id], p = live.position(body), q = live.bodies[body].rotation(); mesh.visible = true; mesh.position.set(p.x, p.y, p.z); mesh.quaternion.set(q.x, q.y, q.z, q.w).multiply(spin[id]);
-        if (moving) { dust?.watch(id, mesh.position, live.radii[body], height(p.x, p.z), dt); trail?.watch(id, mesh.position, live.radii[body], balls[id].tint); marks?.watch(id, mesh.position, live.radii[body]); }
+        if (moving) { dust?.watch(id, mesh.position, live.radii[body], height(p.x, p.z), flow); trail?.watch(id, mesh.position, live.radii[body], balls[id].tint); marks?.watch(id, mesh.position, live.radii[body]); }
         mesh.scale.setScalar(body || phase !== 'fly' ? live.radii[body] : shooterRadius + (live.radii[0] - shooterRadius) * grown);
       }); if (moving) trail?.end();
     } else { trail?.clear(); marks?.lift();
@@ -447,21 +448,22 @@ async function run() {
     for (const [id, target] of [['toRival', rival], ['toRing', RING]] as const) { const d = target ? wrap(facing(target) - angle) : 0, side = !target || Math.abs(d) < half * .92 ? '' : d < 0 ? 'left' : 'right', e = $(id); if (e.dataset.side !== side) { e.dataset.side = side; e.hidden = !side; } }
     $('toRival').dataset.player = String(nextRival());
   }
-  const pace: number[] = [];
+  const pace: number[] = []; let roof = 1;
   /** Resolução conforme o ritmo do último teco, ou da chegada da mão antes do primeiro. Só muda entre jogadas: realocar a imagem no meio do movimento dá engasgo. */
   function adapt(up = true) {
-    // `up` falso só reduz: a chegada da mão é mais leve que um teco. A mediana ignora engasgos soltos; muito lento, desce dois degraus de uma vez
-    const slow = pace.length > 8 ? pace.sort((a, b) => a - b)[pace.length >> 1] : 20; pace.length = 0;
-    if (slow > 24 && ratio > .6 || up && slow < 17.5 && ratio < 1) { ratio = clamp(ratio + (slow > 40 ? -.28 : slow > 24 ? -.14 : .07), .6, 1); resize(); }
+    // `up` falso só reduz: a chegada da mão é mais leve que um teco. Vale o quadro que três em cada quatro alcançam: a mediana escondia o celular que engasga de vez em quando.
+    // Muito lento, desce dois degraus de uma vez; o degrau que já engasgou não é tentado de novo, senão a imagem ficaria subindo e descendo
+    const n = pace.length, slow = n > 8 ? pace.sort((a, b) => a - b)[Math.floor(n * .75)] : 20; pace.length = 0; if (n > 8) smooth = slow < 30;
+    if (slow > 24 && ratio > .6) { roof = Math.max(.6, ratio - .07); ratio = clamp(ratio + (slow > 40 ? -.28 : -.14), .6, 1); resize(); }
+    else if (up && slow < 18.5 && ratio < roof) { ratio = Math.min(roof, ratio + .07); resize(); }
   }
   function frame(now: number) {
     if (gone) { before = now; requestAnimationFrame(frame); return; } // sem placa de vídeo a partida espera
     if (picker.open) { // as mãos continuam chegando atrás das cartinhas, mas nunca com o dedo arrastando
       before = now; const missing = toBuild.length; if (!picker.busy) build(); picker.tick(now, missing !== toBuild.length); requestAnimationFrame(frame); return;
     }
-    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); shop.pause(phase === 'charge' || phase === 'flick' || phase === 'fly'); update(now, dt); place(now, dt); if (dust?.tick(dt)) dirty = true; if (spark?.tick(dt)) dirty = true;
-    if (dirty) breath.touch(now); const air = !!motes && !still.matches && phase !== 'menu' && breath.due(now, passed), own = !dirty && air; if (own) dirty = true;
-    if (dirty) { breath.did(now, own); motes?.tick(Math.min(.1, (now - aired) / 1000), renderer.domElement.height, camera.fov); aired = now;
+    const passed = (now - before) / 1000, dt = Math.min(.08, passed); before = now; if (passed < 5) clock(passed); build(); { const rolling = phase === 'charge' || phase === 'flick' || phase === 'fly'; shop.pause(rolling); music.rest(rolling); } update(now, dt); place(now, dt); if (dust?.tick(dt)) dirty = true; if (spark?.tick(dt)) dirty = true;
+    if (dirty) { if (!still.matches) motes?.tick(Math.min(.05, (now - aired) / 1000), renderer.domElement.height, camera.fov); aired = now;
       dirty = false; if (shadows) { renderer.shadowMap.needsUpdate = true; shadows = false; }
       renderer.render(scene, camera);
       if (phase === 'charge' || phase === 'fly' || phase === 'return') pace.push(dt * 1000);

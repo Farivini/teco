@@ -485,3 +485,15 @@ Vinicius: "Detalhes pequenos: marca da bolinha na terra e poeira boiando… pode
 - **Marca na terra** (chave `marca`, `marks.ts`): sulco raso no rastro e covinha na queda, 1.200 trechos que dão a volta; limpa em partida nova. Lê as posições da tela; não mexe na física.
 - **Poeira no sol** (chave `boia`): pontinhos nos fachos e nas manchas de luz. Com a tela parada, redesenha a uns 15 quadros por segundo só nos 25 s depois do último movimento, e desiste no aparelho que não dá conta (`Breath`). Não mexe para quem pede menos movimento.
 - **Testado:** navegador 32/32 (2 pulados de costume), regras, física e som 119/119, online com servidor local 2/2. Custo por quadro sem placa de vídeo: nenhuma diferença medida. **Falta:** som, peso e bateria em celular real.
+
+### 2027-01-02 — Claude — poeira de verdade e menos engasgo (mesma branch, PR #2; **não juntar na `main`**)
+
+Vinicius: "a poeira parece mais vagalume ou algo espectral… deu umas engasgadas jogando no mesmo celular… Tenta otimizar sem perder". Troca o que a entrada anterior diz sobre a chave `boia`.
+
+- **Poeira:** sem piscar e sem ponto brilhante. O facho ganhou um véu de pó que anda devagar (`air` em `light.ts`, `sunShafts`) e 420 grãos miúdos, só dentro dele (`Motes`). Ela se move quando a cena já ia ser desenhada; **não há mais redesenho com a tela parada** (`Breath` saiu).
+- **Batida:** a parada de 22 a 60 ms parecia engasgo. Virou câmera lenta de 0,15 s que nunca para, e não acontece em aparelho abaixo de uns 33 quadros por segundo.
+- **Resolução automática** (`adapt`): olha o quadro que 3 em cada 4 alcançam, e não mais a mediana, e não volta ao degrau que já engasgou.
+- **Cena mais leve, mesma imagem:** chão e folhagem em pedaços que a câmera pula, peças fixas do mesmo material numa malha só (`join`; `rest` guarda a posição original para a textura), posições fixas calculadas uma vez e molde da sombra da mão fora da imagem. Mirando, 448 mil triângulos viraram 401 mil; no voo, 298 mil viraram 260 mil; chamadas de desenho, de 57 para 67 e de 45 para 51. Comparação em quatro ângulos com a versão anterior: diferença média 0,0.
+- **Sombra** só é refeita no voo enquanto a mão aparece. **Música:** a banda não compõe com a bolinha andando, a não ser que restem menos de 2 s na fila (`rest` em `music.ts`).
+- **Testado:** navegador 32/32 (2 pulados de costume), regras, física e som 119/119, online com servidor local 2/2.
+- Ferramentas de medida ficaram fora do repositório. **Falta:** celular real; aqui não há placa de vídeo.

@@ -20,8 +20,12 @@ const BRICK = /* glsl */`
   vec2 brick(vec2 p,vec2 s){vec2 q=p/s;float row=floor(q.y);q.x+=.5*mod(row,2.)+.08*sin(row*7.);vec2 i=floor(q),f=fract(q);vec2 e=min(f,1.-f)*s;float n=texture2D(tNoise,p*.045).b-.5;
     return vec2(smoothstep(.06,.30,min(e.x,e.y)+n*.25),fract(sin(dot(i,vec2(12.98,78.23)))*4375.85));}
 `;
+/** Um material por aparência: trocar de material custa mais ao celular do que desenhar a casa. */
+const made = new Map<string, THREE.MeshStandardMaterial>();
+function once<M extends THREE.MeshStandardMaterial>(key: string, make: () => M) { let m = made.get(key) as M | undefined; if (!m) made.set(key, m = make()); return m; }
 /** A cor entra como valor, e não no texto: todas as casas usam o mesmo programa da placa de vídeo. */
-function wallMaterial(kind: 'plaster' | 'brick' | 'paint', color = 0xffffff) {
+const wallMaterial = (kind: 'plaster' | 'brick' | 'paint', color = 0xffffff) => once(`${kind}${color}`, () => newWall(kind, color));
+function newWall(kind: 'plaster' | 'brick' | 'paint', color: number) {
   const c = new THREE.Color(color), wash = new THREE.Vector3(c.r, c.g, c.b);
   const paint = kind === 'paint';
   return patch(new THREE.MeshStandardMaterial({ roughness: .95 }), {
@@ -38,7 +42,7 @@ function wallMaterial(kind: 'plaster' | 'brick' | 'paint', color = 0xffffff) {
     normal: 'normal=bumpBy(normal,-vViewPosition,gH*1.87);', output: `outgoingLight+=diffuseColor.rgb*vec3(1.,.80,.60)*${paint ? '.62' : '.20'};`,
   });
 }
-const plain = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => patch(new THREE.MeshStandardMaterial({ color, roughness: .8, ...extra }), { key: 'plain' });
+const plain = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => once(`plain${color}${JSON.stringify(extra)}`, () => patch(new THREE.MeshStandardMaterial({ color, roughness: .8, ...extra }), { key: 'plain' }));
 
 function panel(a: THREE.Vector3, b: THREE.Vector3, h0: number, h1: number, material: THREE.Material, thick = 5) {
   const l = Math.hypot(b.x - a.x, b.z - a.z), g = new THREE.BoxGeometry(l, 1, thick, 24, 1, 1), p = g.getAttribute('position');
@@ -58,9 +62,22 @@ function leafShape(length: number, width: number, bend: number, rows = 5) {
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
+/**
+ * Junta tudo que não se mexe e tem o mesmo material numa malha só, já no lugar: a cena fica igual com menos ordens de desenho.
+ * `rest` guarda a posição de antes, que é por onde tijolo, telha e casca sabem onde estão.
+ */
+function join(root: THREE.Object3D) {
+  root.updateMatrixWorld(true); const inverse = root.matrixWorld.clone().invert(), same = new Map<THREE.Material, THREE.Mesh[]>();
+  root.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !(m as THREE.InstancedMesh).isInstancedMesh && (m.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) same.set(m.material as THREE.Material, [...same.get(m.material as THREE.Material) ?? [], m]); });
+  for (const [material, list] of same) {
+    const parts = list.map(m => { const from = m.geometry.index ? m.geometry : mergeVertices(m.geometry), g = new THREE.BufferGeometry(); for (const n of ['position', 'normal']) g.setAttribute(n, from.getAttribute(n).clone()); g.setIndex(from.index!.clone()); g.setAttribute('rest', from.getAttribute('position').clone()); return g.applyMatrix4(inverse.clone().multiply(m.matrixWorld)); });
+    list.forEach(m => m.removeFromParent()); material.defines = { ...material.defines, JOINED: '' }; root.add(new THREE.Mesh(mergeGeometries(parts)!, material));
+  }
+}
 /** Folhas com luz atravessada: o verso aceso é mais amarelo que a face iluminada. */
+let leafy: THREE.ShaderMaterial | undefined;
 function leafMaterial() {
-  return new THREE.ShaderMaterial({
+  return leafy ??= new THREE.ShaderMaterial({
     side: THREE.DoubleSide, uniforms: { ...shared }, vertexColors: false,
     vertexShader: `varying vec3 vN;varying vec3 vP;varying vec3 vC;varying vec3 vR;void main(){vR=position;vC=instanceColor;mat4 m=modelMatrix*instanceMatrix;vN=normalize(mat3(m)*normal);vec4 w=m*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
     fragmentShader: /* glsl */`varying vec3 vN;varying vec3 vP;varying vec3 vC;varying vec3 vR;uniform sampler2D tNoise;uniform vec3 sunDir;
@@ -80,7 +97,12 @@ function leafMaterial() {
   });
 }
 type Leaf = { p: THREE.Vector3; dir: THREE.Vector3; roll: number; s: number; hue: number; sun: number; ao: number };
-function leaves(list: Leaf[], g: THREE.BufferGeometry, material: THREE.Material) {
+/** A folhagem em quadras de `block`: a câmera pula as que ficaram fora do quadro, sem mudar folha nenhuma. */
+function leaves(list: Leaf[], g: THREE.BufferGeometry, material: THREE.Material, block = 300) {
+  const blocks = new Map<string, Leaf[]>(), group = new THREE.Group(); for (const l of list) { const key = [l.p.x, l.p.y, l.p.z].map(v => Math.floor(v / block)).join(); if (!blocks.has(key)) blocks.set(key, []); blocks.get(key)!.push(l); }
+  for (const some of blocks.values()) group.add(cluster(some, g, material)); return group;
+}
+function cluster(list: Leaf[], g: THREE.BufferGeometry, material: THREE.Material) {
   const mesh = new THREE.InstancedMesh(g, material, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), X = V(1, 0, 0), c = new THREE.Color();
   list.forEach((l, i) => { q.setFromUnitVectors(X, l.dir); r.setFromAxisAngle(X, l.roll); mesh.setMatrixAt(i, m.compose(l.p, q.multiply(r), V(l.s, l.s, l.s))); mesh.setColorAt(i, c.setRGB(l.hue, l.sun, l.ao)); });
   mesh.computeBoundingSphere(); return mesh; // fora do campo de visão, a copa não custa nada
@@ -124,7 +146,7 @@ function building(a: THREE.Vector3, w: number, h: number, roof: number, color: n
   }
   if (glass.length) { group.add(new THREE.Mesh(mergeGeometries(glass)!, plain(0x3a2a20, { roughness: .4 }))); group.add(new THREE.Mesh(mergeGeometries(frame)!, plain(0xb08a68))); }
   // telhado de barro em duas águas, com cumeeira paralela à fachada
-  const over = 7, tile = patch(new THREE.MeshStandardMaterial({ roughness: .9, side: THREE.DoubleSide }), { key: 'roof', head: 'float gT;', color: `{vec2 p=vRest.xy;float wave=.5+.5*cos(p.x*1.55),row=fract(p.y/6.5);float n=texture2D(tNoise,p/27.).r,id=fract(sin(floor(p.x/4.05)*12.9+floor(p.y/6.5)*78.2)*437.5);gT=wave*.9+row*.5;diffuseColor.rgb=mix(vec3(.30,.095,.045),vec3(.60,.235,.115),id*.6+n*.5)*mix(.35,1.1,wave)*mix(.65,1.05,row);}`, normal: 'normal=bumpBy(normal,-vViewPosition,gT);' });
+  const over = 7, tile = once('roof', () => patch(new THREE.MeshStandardMaterial({ roughness: .9, side: THREE.DoubleSide }), { key: 'roof', head: 'float gT;', color: `{vec2 p=vRest.xy;float wave=.5+.5*cos(p.x*1.55),row=fract(p.y/6.5);float n=texture2D(tNoise,p/27.).r,id=fract(sin(floor(p.x/4.05)*12.9+floor(p.y/6.5)*78.2)*437.5);gT=wave*.9+row*.5;diffuseColor.rgb=mix(vec3(.30,.095,.045),vec3(.60,.235,.115),id*.6+n*.5)*mix(.35,1.1,wave)*mix(.65,1.05,row);}`, normal: 'normal=bumpBy(normal,-vViewPosition,gT);' }));
   for (const s of [1, -1]) {
     const run = deep / 2 + over, up = roof - h, len = Math.hypot(run, up), r = new THREE.PlaneGeometry(w + over * 2, len); r.translate(w / 2, len / 2, 0);
     const m = new THREE.Mesh(r, tile); m.position.set(0, h - up * over / run + 1, -deep / 2 + s * run); m.rotation.x = s * -(Math.PI / 2 - Math.atan2(up, run)); group.add(m);
@@ -304,7 +326,7 @@ function acrossTheStreet(rand: () => number, lite: boolean) {
   const grass = leaves(tuft, leafShape(7, .34, .55, 4), leafMaterial()); group.add(grass);
   // morros também deste lado
   const ridge = hills(); ridge.scale.set(-1, 1.15, 1); group.add(ridge);
-  group.rotation.y = Math.PI; group.position.set(0, 0, -62); return group;
+  join(group); group.rotation.y = Math.PI; group.position.set(0, 0, -62); return group;
 }
 
 export function createScenery(lite = false) {
@@ -340,7 +362,7 @@ export function createScenery(lite = false) {
   const from = V(tops[0].x - 260, tops[0].y + 95, tops[0].z + 330);
   for (const o of [-9, 0, 9]) for (const [a, b] of [[from, tops[0]], [tops[0], tops[1]], [tops[1], tops[3]]]) { const m = a.clone().lerp(b, .5); m.y -= 7; poles.push(tube([a.clone().add(V(o, 0, 0)), m.add(V(o, 0, 0)), b.clone().add(V(o, 0, 0))], .22, 10, 3)); }
   group.add(new THREE.Mesh(mergeGeometries(poles)!, plain(0x4a3a30)));
-  group.add(tree(rand, mango), acrossTheStreet(random(911), lite));
+  group.add(tree(rand, mango)); const across = acrossTheStreet(random(911), lite);
   // Jardim à esquerda e árvores ao fundo
   for (const [x, y, rx, ry, d, n, s, b] of [[95, 60, 90, 70, 300, 760, .92, .85], [205, 70, 95, 90, 330, 900, .85, 1.0], [320, 96, 74, 74, 350, 720, .75, 1.1], [385, 52, 52, 60, 345, 380, .7, 1.1], [90, 165, 62, 38, 275, 320, .85, .7], [180, 182, 60, 30, 300, 240, .7, .7], [265, 178, 60, 34, 320, 220, .7, .85], [345, 150, 40, 36, 360, 160, .7, 1.0]] as const) bush(garden, rand, x, y, rx, ry, d, n, s, b);
   const trunks: THREE.BufferGeometry[] = [];
@@ -351,9 +373,11 @@ export function createScenery(lite = false) {
   const pot = new THREE.LatheGeometry([[0, 0], [5, 0], [6.8, 10], [7.4, 10.4], [7.4, 12], [6, 12]].map(([x, y]) => new THREE.Vector2(x, y)), 20), clay = plain(0x9a5233);
   for (const [x, d, s] of [[84, 268, .95], [272, 330, .8], [140, 280, .7]] as const) { const m = new THREE.Mesh(pot, clay); m.position.copy(spot(x, d)).setY(-.1); m.scale.setScalar(s); group.add(m); }
   const mat = leafMaterial();
-  group.add(leaves(mango, leafShape(12.5, 1.65, .45, lite ? 4 : 5), mat), leaves(garden, leafShape(7.6, 1.7, .35, lite ? 2 : 4), mat), tufts(rand));
+  group.add(leaves(mango, leafShape(12.5, 1.65, .45, lite ? 4 : 5), mat, 120), leaves(garden, leafShape(7.6, 1.7, .35, lite ? 2 : 4), mat), tufts(rand));
   // Clarão do sol atravessando a copa
   const flare = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec2 u;void main(){u=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;void main(){float r=length(u)*2.;float g=pow(max(0.,1.-r),2.6);gl_FragColor=vec4(vec3(1.,.60,.24)*g*.26,1.);}' }));
   flare.position.copy(spot(400, 250)); flare.position.y = rise(28, 250); flare.scale.setScalar(330); flare.renderOrder = 5; group.add(flare);
-  return world;
+  join(group); group.add(across);
+  // nada aqui se mexe: as posições são calculadas uma vez, e não a cada quadro
+  world.updateMatrixWorld(true); world.updateMatrixWorld = () => {}; return world;
 }

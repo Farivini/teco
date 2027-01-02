@@ -8,6 +8,8 @@ export const MAX_MARBLES = 20;
 export const shared = {
   tNoise: { value: null as THREE.Texture | null }, tSkin: { value: null as THREE.Texture | null }, tDapple: { value: null as THREE.Texture | null }, tWrinkle: { value: null as THREE.Texture | null }, tGround: { value: null as THREE.Texture | null }, tCaustic: { value: null as THREE.Texture | null },
   sunDir: { value: SUN },
+  /** Relógio do ar, em segundos: leva a poeira dos fachos. Só anda quando a cena é desenhada. */
+  air: { value: 0 },
   marbles: { value: Array.from({ length: MAX_MARBLES }, () => new THREE.Vector4(0, -100, 0, 1)) },
   /** Quantas posições acima estão em uso. */
   marbleCount: { value: 0 },
@@ -27,8 +29,8 @@ type Patch = { head?: string; varyingHead?: string; vertex?: string; color?: str
 export function patch<T extends THREE.Material>(material: T, p: Patch): T {
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, shared, p.uniforms ?? {});
-    shader.vertexShader = 'varying vec3 vRest;varying vec3 vPos;varying vec3 vRestN;\n' + (p.varyingHead ?? '') + shader.vertexShader
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n vRest=position;vRestN=normal;${p.vertex ?? ''}`)
+    shader.vertexShader = '#ifdef JOINED\nattribute vec3 rest;\n#endif\nvarying vec3 vRest;varying vec3 vPos;varying vec3 vRestN;\n' + (p.varyingHead ?? '') + shader.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n vRest=position;vRestN=normal;\n#ifdef JOINED\nvRest=rest;\n#endif\n${p.vertex ?? ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         {vec4 wp=vec4(transformed,1.);
         #ifdef USE_INSTANCING

@@ -167,7 +167,8 @@ export function sunShafts() {
     vertexShader: `attribute vec4 at;attribute float force;uniform vec3 sunDir;varying vec2 q;varying vec2 w;varying float f;void main(){q=vec2(position.x,position.y*.5+.5);
       vec3 p=vec3(at.x,0.,at.y)+sunDir*(q.y*at.w/sunDir.y),s=normalize(cross(sunDir,cameraPosition-p));p+=s*position.x*at.z*mix(1.,.55,q.y);w=vec2(position.x*at.z+at.x*3.,p.y);
       f=force*smoothstep(150.,420.,distance(cameraPosition.xz,at.xy));gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `varying vec2 q;varying vec2 w;varying float f;uniform sampler2D tNoise;void main(){float e=1.-q.x*q.x,n=texture2D(tNoise,vec2(w.x*.006,w.y*.0006)).r,dust=texture2D(tNoise,w*.0035).b;
+    fragmentShader: `varying vec2 q;varying vec2 w;varying float f;uniform float air;uniform sampler2D tNoise;void main(){float e=1.-q.x*q.x,n=texture2D(tNoise,vec2(w.x*.006,w.y*.0006)).r,dust=texture2D(tNoise,w*.0035).b;
+      ${on('boia') ? '// o pó faz nuvem dentro do facho, e a brisa a leva devagar\n      float cloud=texture2D(tNoise,w*vec2(.0017,.0011)+vec2(air*.0016,-air*.0007)).r*.7+texture2D(tNoise,w*vec2(.0042,.0026)+vec2(air*.003,air*.001)).r*.3;dust=mix(-.35,1.5,smoothstep(.25,.75,cloud));' : ''}
       float a=e*e*smoothstep(.0,.22,q.y)*smoothstep(1.,.45,q.y)*(.45+1.1*n)*(.75+.5*dust)*f;gl_FragColor=vec4(vec3(1.,.76,.46)*a*.42,1.);}`,
   })); mesh.frustumCulled = false; mesh.renderOrder = 2; return mesh;
 }

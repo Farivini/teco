@@ -34,10 +34,17 @@ function lines(center: number, half: number, far: number[]) {
   return [...far.map(v => center - w / 2 - v).reverse(), ...list, ...far.map(v => center + w / 2 + v)];
 }
 function relief() {
-  const far = [60, 240, 900, 3600, 16000], xs = lines(ARENA.x, ARENA.halfX, far), zs = lines(ARENA.z, ARENA.halfZ, far), pos: number[] = [], normal: number[] = [], index: number[] = [];
+  const far = [60, 240, 900, 3600, 16000], xs = lines(ARENA.x, ARENA.halfX, far), zs = lines(ARENA.z, ARENA.halfZ, far), pos: number[] = [], normal: number[] = [];
   for (const z of zs) for (const x of xs) { const s = slope(x, z), l = Math.hypot(s.x, 1, s.z); pos.push(x, height(x, z), z); normal.push(-s.x / l, 1 / l, -s.z / l); }
-  const w = xs.length; for (let j = 0; j + 1 < zs.length; j++) for (let i = 0; i + 1 < w; i++) { const a = j * w + i; index.push(a, a + w, a + 1, a + 1, a + w, a + w + 1); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)); g.setIndex(index); return g;
+  // uma malha só para os pontos e um índice por pedaço: a câmera pula os que ficaram fora do quadro
+  const w = xs.length, side = 60, position = new THREE.Float32BufferAttribute(pos, 3), normals = new THREE.Float32BufferAttribute(normal, 3), list: THREE.BufferGeometry[] = [];
+  for (let z0 = 0; z0 + 1 < zs.length; z0 += side) for (let x0 = 0; x0 + 1 < w; x0 += side) {
+    const index: number[] = [], box = new THREE.Box3(), v = new THREE.Vector3(), z1 = Math.min(z0 + side, zs.length - 1), x1 = Math.min(x0 + side, w - 1);
+    for (let j = z0; j < z1; j++) for (let i = x0; i < x1; i++) { const a = j * w + i; index.push(a, a + w, a + 1, a + 1, a + w, a + w + 1); }
+    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) box.expandByPoint(v.fromBufferAttribute(position, j * w + i));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', position); g.setAttribute('normal', normals); g.setIndex(index); g.boundingBox = box; g.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); list.push(g);
+  }
+  return list;
 }
 /** Sombra de contato e sombra projetada das pedras e folhas: manchas macias coladas no chão, numa só chamada de desenho. O mapa de sombras só alcança a mão. */
 function contacts() {
@@ -96,7 +103,6 @@ export function createGround() {
     sun: 'dappleAt(vPos)*marbleSun(vPos)*curbSun(vPos)*mix(.42,1.12,gLit)',
     output: 'outgoingLight*=marbleContact(vPos)*curbContact(vPos);',
   });
-  const mesh = new THREE.Mesh(relief(), material); mesh.receiveShadow = true; mesh.frustumCulled = false;
-  mesh.renderOrder = 1; mesh.add(contacts()); // depois da mão e do cenário: só paga pelos pixels que aparecem
-  return mesh;
+  const ground = new THREE.Group(); for (const g of relief()) { const mesh = new THREE.Mesh(g, material); mesh.receiveShadow = true; mesh.renderOrder = 1; ground.add(mesh); } // depois da mão e do cenário: só paga pelos pixels que aparecem
+  ground.add(contacts()); return ground;
 }

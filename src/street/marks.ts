@@ -54,40 +54,30 @@ export class Marks {
   }
 }
 
-/** Poeira boiando: pontinhos que sobem e descem devagar dentro dos fachos, ao fundo, e nas manchas de sol sobre a rua. Só acendem onde bate luz. */
+/**
+ * Poeira no sol: pó miúdo e opaco que só existe dentro do facho. Nada pisca nem brilha sozinho; cada grão tem a cor da luz e
+ * some na beira dela. Anda quando a cena já ia ser desenhada: a tela parada não gasta bateria nem esquenta o celular.
+ */
 export class Motes {
-  static readonly COUNT = 165;
-  readonly mesh: THREE.Points; private time = { value: 0 }; private scale = { value: 1 };
+  static readonly COUNT = 420;
+  readonly mesh: THREE.Points; private scale = { value: 1 };
   constructor() {
     const n = Motes.COUNT, at = new Float32Array(n * 3), life = new Float32Array(n * 3); let a = 77; const r = () => (a = a * 16807 % 2147483647) / 2147483647;
     for (let i = 0; i < n; i++) {
-      const inside = i % 5 < 3, [x, z, w] = SHAFTS[i % SHAFTS.length], y = inside ? 12 + 190 * r() * r() : 5 + 48 * r(), side = (r() + r() - 1) * w * .8;
-      // no facho, o ponto acompanha a inclinação da luz; na rua, qualquer lugar entre a linha e o meio-fio
-      at.set(inside ? [x + SUN.x / SUN.y * y + side * SZ, y, z + SUN.z / SUN.y * y - side * SX] : [(r() - .5) * 170, y, -60 - 300 * r()], i * 3); life.set([r() * 6.283, .5 + .8 * r(), +inside], i * 3);
+      const [x, z, w] = SHAFTS[i % SHAFTS.length], y = 8 + 210 * r() ** 1.5, side = (r() + r() - 1) * .8, deep = (r() - .5) * 60;
+      at.set([x + SUN.x / SUN.y * y + side * w * SZ - deep * SX, y, z + SUN.z / SUN.y * y - side * w * SX - deep * SZ], i * 3);
+      life.set([r() * 6.283, r(), (1 - side * side * 1.5) * Math.min(1, y / 40) * Math.min(1, (225 - y) / 90)], i * 3); // fase, tamanho, quanto de luz
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(at, 3)); g.setAttribute('life', new THREE.BufferAttribute(life, 3));
     this.mesh = new THREE.Points(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor, uniforms: { ...shared, time: this.time, scale: this.scale },
-      vertexShader: `attribute vec3 life;uniform float time;uniform float scale;varying float f;${DAPPLE}void main(){float t=time*life.y+life.x*9.;
-        vec3 p=position+vec3(sin(t*.31+life.x)*5.+sin(t*.83)*1.4,sin(t*.23+life.x*2.)*4.+sin(t*.71)*1.1,cos(t*.27+life.x*3.)*5.);vec4 v=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*v;
-        float size=scale*(.55+.5*life.y)*mix(.85,2.2,life.z)/-v.z;gl_PointSize=clamp(size,2.6,11.);
-        // gira e pisca conforme pega a luz; perto do olho some, para não virar mancha
-        f=mix(smoothstep(.6,1.5,dappleAt(p)),1.,life.z)*(.45+.55*pow(.5+.5*sin(t*1.3+life.x*5.),2.))*smoothstep(50.,110.,-v.z)*min(1.,size/2.6+.3);}`,
-      fragmentShader: 'varying float f;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(vec3(1.,.86,.60)*(pow(max(0.,1.-r),2.)*.55+smoothstep(.62,.2,r)*.6)*f,1.);}',
+      transparent: true, depthWrite: false, uniforms: { ...shared, scale: this.scale },
+      vertexShader: `attribute vec3 life;uniform float air;uniform float scale;varying float f;void main(){float t=air*(.6+.5*life.y)+life.x*9.;
+        vec3 p=position+vec3(sin(t*.35+life.x)*4.+sin(t*.9)*1.2,sin(t*.26+life.x*2.)*3.5,cos(t*.3+life.x*3.)*4.);vec4 v=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*v;
+        // grão menor que um ponto da tela fica mais fraco, em vez de virar estrela
+        float size=scale*mix(.75,1.7,life.y*life.y*life.y)/-v.z;gl_PointSize=clamp(size,1.6,5.);f=max(0.,life.z)*min(1.,size/1.6)*mix(.66,.40,life.y)*smoothstep(150.,330.,-v.z);}`,
+      fragmentShader: 'varying float f;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(.97,.84,.66,f*smoothstep(1.,.35,r));}',
     })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
   }
-  /** `pixels`: altura da imagem, em pontos da tela; o tamanho do pontinho acompanha a lente. */
-  tick(dt: number, pixels: number, fov: number) { this.time.value += dt; this.scale.value = pixels / (2 * Math.tan(fov * Math.PI / 360)); }
-}
-/**
- * Quando redesenhar só por causa da poeira. A tela parada não gasta bateria, então o ar se mexe devagar, a uns 15 quadros por
- * segundo, por pouco tempo depois do último toque, e desiste no aparelho que não dá conta.
- */
-export class Breath {
-  static readonly REST = 25_000; static readonly GAP = 64;
-  private last = 0; private drawn = 0; private mine = false; private heavy = 0;
-  /** Mexeram na tela. */ touch(now: number) { this.last = now; }
-  due(now: number, passed: number) { if (this.mine && passed > .045) this.heavy++; else if (this.mine) this.heavy = Math.max(0, this.heavy - .2); this.mine = false; return this.heavy < 3 && now - this.last < Breath.REST && now - this.drawn >= Breath.GAP; }
-  /** Houve desenho; `own` quando foi só pela poeira. */
-  did(now: number, own: boolean) { this.drawn = now; this.mine = own; }
+  /** `pixels`: altura da imagem, em pontos da tela; o tamanho do grão acompanha a lente. */
+  tick(dt: number, pixels: number, fov: number) { shared.air.value += dt; this.scale.value = pixels / (2 * Math.tan(fov * Math.PI / 360)); }
 }
