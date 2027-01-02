@@ -508,3 +508,7 @@ Vinicius mandou o áudio "batida-sem-voz-a-partir-3s" e disse: "Essa música mai
 - **Conquistas:** o servidor já contava só vitória online. Agora o fim da partida online avisa a suprema liberada e quantas vitórias faltam para a próxima (`conquest` em `profile.ts`). Sem mudança no servidor. No "Mesmo celular", as supremas continuam liberando com as vitórias do aparelho, até Vinicius dizer o contrário.
 - **Guardado para depois:** "Sua mão" e mão dos outros na sala de espera.
 - **Testado:** navegador 32/32 (2 pulados de costume), regras e física 116/116, online com servidor local 2/2. **Falta:** ouvir em celular real.
+
+### 2027-01-02 — Claude — tudo junto no site oficial
+
+Vinicius testou a prévia e autorizou: "Show aprovado / Pode levar pro oficial". O PR #2 inteiro (rua, batida, marca na terra, poeira, otimização, música e conquistas online) foi para a `main`; os avisos "não juntar na `main`" acima ficam vencidos. Autorização usada: o próximo envio precisa de outra. Servidor, voz, regras e versão da sala não mudaram, então `teco-sala` e `teco-voz` não precisam de nova publicação. As supremas seguem liberando também no "Mesmo celular". Para voltar atrás: `42de740`.
